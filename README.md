@@ -38,6 +38,13 @@ python -m unittest discover -s tests -v
 
 Covers slug validation, workspace-root mirroring (files, ignored entries, junction re-rooting) and symlink-safe removal; node syntax checks are `node --check index.js` and `node --check client.js`.
 
+## Release
+
+- `CI` runs tests and `npm pack --dry-run` on every push to `main` and on pull requests.
+- `release` publishes to npm through Trusted Publishing (GitHub OIDC) when a `v*` tag is pushed. The tag must equal the `package.json` version; an already-published version is skipped.
+- One-time setup on npmjs.com: package **dsh-west-worktree** → Settings → Trusted publishing → GitHub Actions: user `anwesc`, repository `dsh-west-worktree`, workflow `release.yml`, and allow `npm publish`.
+- To release: bump `package.json` version, commit, `git tag vX.Y.Z`, `git push origin main --tags`.
+
 ## Notes
 
 - Worktrees share the source repositories' object stores; nothing is cloned or fetched.
