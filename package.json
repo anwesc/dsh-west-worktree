@@ -1,0 +1,51 @@
+{
+  "name": "dsh-west-worktree",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Create a complete west worktree workspace for a task and open it as a new session.",
+  "license": "MIT",
+  "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "west", "worktree", "zephyr"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anwesc/dsh-west-worktree.git"
+  },
+  "homepage": "https://github.com/anwesc/dsh-west-worktree#readme",
+  "bugs": {
+    "url": "https://github.com/anwesc/dsh-west-worktree/issues"
+  },
+  "scripts": {
+    "test": "python -m unittest discover -s tests -v"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cli/west_wt.py",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "tests",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-context-menu"
+      ]
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "West 工作树",
+    "description": "为 west 任务一键创建完整工作区（每个仓库一条 git worktree），并作为新的 DSH 会话打开。提供侧栏按钮、对话框和 west_worktree 工具。",
+    "detail": "docs/DETAIL.md"
+  }
+}
