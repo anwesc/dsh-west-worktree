@@ -606,8 +606,16 @@ def _create_dir_link(target: Path, dest: Path) -> None:
 def _copy_link(src: Path, dest: Path, src_root: Path, dest_root: Path) -> None:
     """Recreate a symlink/junction; targets inside the workspace are re-rooted into dest_root."""
     target_abs = src.resolve()
+    source_root = src_root.resolve()
     try:
-        rel = os.path.relpath(str(target_abs), str(src_root))
+        if os.name == "nt":
+            # ntpath.relpath compares components case-sensitively, while a resolved
+            # Windows path can differ in case from the spelling we were given.
+            rel = os.path.relpath(
+                os.path.normcase(str(target_abs)), os.path.normcase(str(source_root))
+            )
+        else:
+            rel = os.path.relpath(str(target_abs), str(source_root))
     except ValueError:
         rel = ".."
     inside = not (rel == ".." or rel.startswith(".." + os.sep) or os.path.isabs(rel))

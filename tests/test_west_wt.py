@@ -125,6 +125,22 @@ class MirrorTests(unittest.TestCase):
         # External link keeps its target.
         self.assertEqual((dst / ".external").resolve(), outside.resolve())
 
+    @unittest.skipUnless(os.name == "nt", "Windows case-insensitive path spelling")
+    def test_mirror_retargets_links_when_root_spelling_differs_in_case(self):
+        src = self.base / "src"
+        dst = self.base / "dst"
+        (src / "agent").mkdir(parents=True)
+        (src / "agent" / "tool.txt").write_text("tool", encoding="utf-8")
+        (dst / "agent").mkdir(parents=True)
+        make_dir_link(src / "agent", src / ".agents")
+        spelled_differently = Path(str(src).upper())
+
+        copied, warnings = west_wt.mirror_workspace_root(spelled_differently, dst, [])
+
+        self.assertEqual(warnings, [])
+        self.assertIn(".agents", copied)
+        self.assertEqual((dst / ".agents").resolve(), (dst / "agent").resolve())
+
     def test_mirror_respects_exclude_patterns(self):
         src = self.base / "src"
         dst = self.base / "dst"
