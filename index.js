@@ -11,6 +11,8 @@
  */
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, join, resolve } from 'node:path';
 
@@ -18,10 +20,48 @@ const SELF = dirname(fileURLToPath(import.meta.url));
 const CLI = join(SELF, 'cli', 'west_wt.py');
 const API_PATH = '/west-worktree/api';
 const BODY_LIMIT = 16 * 1024;
-const CLI_TIMEOUT_MS = 20 * 60 * 1000;
+const CLI_TIMEOUT_MS = 45 * 60 * 1000;
 
 export const name = 'west-worktree';
-export const inject = ['tools', 'webServer', 'workingDirectory', 'workspaceRegistry'];
+export const inject = ['tools', 'webServer', 'workingDirectory', 'workspaceRegistry', 'agents'];
+
+function loadConfigSchema() {
+  const requires = [];
+  try {
+    requires.push(createRequire(import.meta.url));
+  } catch {
+    // ignore and try the profile below
+  }
+  const profileDirs = [];
+  if (process.env.DSH_PROFILE_DIR) profileDirs.push(process.env.DSH_PROFILE_DIR);
+  if (process.env.DSH_HOME) {
+    profileDirs.push(join(process.env.DSH_HOME, 'profiles', process.env.DSH_PROFILE || 'desktop'));
+  }
+  profileDirs.push(join(homedir(), '.dsh', 'profiles', process.env.DSH_PROFILE || 'desktop'));
+  for (const dir of profileDirs) {
+    try {
+      requires.push(createRequire(join(dir, 'package.json')));
+    } catch {
+      // ignore
+    }
+  }
+  for (const req of requires) {
+    try {
+      const z = req('@deepseek-ai/schemastery');
+      return z.object({
+        python: z.string()
+          .default('python')
+          .description('Python 3.8+ interpreter used to run cli/west_wt.py (default tries python, python3, py).'),
+      });
+    } catch {
+      // try the next resolver
+    }
+  }
+  return undefined;
+}
+
+/** Optional Config schema; present when schemastery is resolvable from the profile. */
+export const Config = loadConfigSchema();
 
 /** Find the nearest directory at or above `start` that holds `.west/config`. */
 function findWestTop(start) {
@@ -60,7 +100,8 @@ function defaultRoot(owner) {
 }
 
 function normalizePath(value) {
-  return resolve(String(value ?? '')).replace(/[\\/]+$/, '').toLowerCase();
+  const text = resolve(String(value ?? '')).replace(/[\\/]+$/, '');
+  return process.platform === 'win32' ? text.toLowerCase() : text;
 }
 
 /** Registry entry whose worktree path is `top`, or null when `top` is not a worktree we created. */
@@ -84,12 +125,52 @@ export function apply(ctx, rawConfig) {
     ...(rawConfig && typeof rawConfig === 'object' ? rawConfig : {}),
   };
 
-  function runCli(args, { json = false, signal } = {}) {
+  // Cache the first working interpreter: config.python when set explicitly,
+  // otherwise try the usual names (python / python3 / py).
+  let pythonPromise = null;
+  function findPython() {
+    if (!pythonPromise) {
+      const candidates = config.python === 'python'
+        ? ['python', 'python3', 'py']
+        : [String(config.python ?? '')];
+      pythonPromise = (async () => {
+        for (const candidate of candidates) {
+          try {
+            await new Promise((resolveProbe, rejectProbe) => {
+              execFile(
+                candidate,
+                ['-c', 'import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)'],
+                { windowsHide: true, timeout: 5000 },
+                (error) => {
+                  if (error) rejectProbe(error);
+                  else resolveProbe();
+                },
+              );
+            });
+            return candidate;
+          } catch {
+            // try the next candidate
+          }
+        }
+        throw new Error(
+          `Python executable not found (tried: ${candidates.join(', ')}). `
+          + 'Install Python or set the plugin row\'s `python` config option.',
+        );
+      })();
+      pythonPromise.catch(() => {
+        pythonPromise = null;
+      });
+    }
+    return pythonPromise;
+  }
+
+  async function runCli(args, { json = false, signal } = {}) {
+    const python = await findPython();
     return new Promise((resolvePromise, reject) => {
       const argv = [CLI, ...args];
       if (json) argv.push('--json');
       execFile(
-        config.python,
+        python,
         argv,
         {
           windowsHide: true,
@@ -126,6 +207,58 @@ export function apply(ctx, rawConfig) {
     return text.replace(/^error:\s*/i, '').trim();
   }
 
+  function isInsidePath(cwd, root) {
+    const child = normalizePath(cwd);
+    const parent = normalizePath(root);
+    return child === parent || child.startsWith(parent + '\\') || child.startsWith(parent + '/');
+  }
+
+  /** Live agents under `root`, and how many of them are in an open turn. */
+  function sessionCounts(root) {
+    const counts = { activeSessions: 0, liveSessions: 0 };
+    try {
+      for (const agent of ctx.agents.list()) {
+        let cwd = '';
+        try {
+          cwd = ctx.workingDirectory.get(agent.session) || '';
+        } catch {
+          continue;
+        }
+        if (!cwd || !isInsidePath(cwd, root)) continue;
+        counts.liveSessions += 1;
+        let running = true;
+        try {
+          const boundary = ctx.agents.turnBoundaryOf(agent.session);
+          running = Boolean(
+            boundary
+            && boundary.openTurnStartSeq !== null
+            && boundary.openTurnStartSeq !== undefined,
+          );
+        } catch {
+          // fall back to treating a live agent as active
+        }
+        if (running) counts.activeSessions += 1;
+      }
+    } catch {
+      // agents service unavailable: report no active sessions
+    }
+    return counts;
+  }
+
+  function worktreePathFor(workspaceDir, slug) {
+    try {
+      const top = findWestTop(workspaceDir);
+      if (!top) return null;
+      const registry = JSON.parse(
+        readFileSync(join(registryOwner(top), '.west', 'worktrees.json'), 'utf8'),
+      );
+      const entry = registry?.worktrees?.[slug];
+      return entry && typeof entry.path === 'string' ? resolve(entry.path) : null;
+    } catch {
+      return null;
+    }
+  }
+
   // ---- agent tool -------------------------------------------------------
   const tool = {
     name: 'west_worktree',
@@ -147,7 +280,9 @@ export function apply(ctx, rawConfig) {
         action: { type: 'string', enum: ['create', 'list', 'remove'], description: 'Operation to perform.' },
         slug: {
           type: 'string',
-          description: 'Task name for create/remove: 1-64 characters of letters, digits, ".", "_" or "-". Required for create and remove.',
+          description: 'Task name for create/remove: 1-64 characters of letters, digits, ".", "_" or "-". '
+            + 'Must not contain "..", end with "." or ".lock", or be a Windows reserved device name. '
+            + 'Required for create and remove.',
         },
         base: {
           type: 'string',
@@ -189,6 +324,17 @@ export function apply(ctx, rawConfig) {
         if (typeof args.slug !== 'string' || args.slug.trim() === '') throw new Error('slug is required for remove');
         cli.push('remove', args.slug.trim());
         if (args.force === true) cli.push('--force');
+      }
+      if (action === 'remove') {
+        const target = worktreePathFor(cwd, args.slug.trim());
+        if (target) {
+          const counts = sessionCounts(target);
+          if (counts.activeSessions > 0) {
+            throw new Error(
+              `refusing to remove: ${counts.activeSessions} session(s) are still running in ${target}; stop them first`,
+            );
+          }
+        }
       }
       cli.push('--workspace', cwd);
       try {
@@ -285,6 +431,9 @@ export function apply(ctx, rawConfig) {
     if (!top) return { ok: true, isWest: false };
     const owner = registryOwner(top);
     const hit = worktreeEntryFor(owner, top);
+    const counts = hit === null
+      ? { activeSessions: 0, liveSessions: 0 }
+      : sessionCounts(hit.entry.path || top);
     return {
       ok: true,
       isWest: true,
@@ -298,6 +447,8 @@ export function apply(ctx, rawConfig) {
         branch: hit.entry.branch || null,
         createdAt: hit.entry.createdAt || null,
         repos: Array.isArray(hit.entry.repos) ? hit.entry.repos.length : 0,
+        activeSessions: counts.activeSessions,
+        liveSessions: counts.liveSessions,
       },
     };
   }
@@ -349,6 +500,17 @@ export function apply(ctx, rawConfig) {
       } else if (action === 'remove') {
         if (typeof payload.slug !== 'string' || payload.slug.trim() === '') {
           return sendJson(response, 400, { ok: false, error: 'slug is required' });
+        }
+        const target = worktreePathFor(dir, payload.slug.trim());
+        if (target) {
+          const counts = sessionCounts(target);
+          if (counts.activeSessions > 0) {
+            return sendJson(response, 409, {
+              ok: false,
+              error: `refusing to remove: ${counts.activeSessions} session(s) are still running in ${target}; stop them first`,
+              activeSessions: counts.activeSessions,
+            });
+          }
         }
         cli.push('remove', payload.slug.trim());
         if (payload.force === true) cli.push('--force');

@@ -18,6 +18,16 @@ window.__ModuleLoader__.load({
     const NS = 'west-worktree';
     const API = '/west-worktree/api';
     const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+    const RESERVED_SLUG_NAMES = new Set([
+      'CON', 'PRN', 'AUX', 'NUL',
+      ...Array.from({ length: 9 }, (_, index) => `COM${index + 1}`),
+      ...Array.from({ length: 9 }, (_, index) => `LPT${index + 1}`),
+    ]);
+    function isValidSlug(name) {
+      if (!SLUG_RE.test(name)) return false;
+      if (name.includes('..') || name.endsWith('.') || name.toLowerCase().endsWith('.lock')) return false;
+      return !RESERVED_SLUG_NAMES.has(name.split('.')[0].toUpperCase());
+    }
 
     const zh = {
       open: '新建 west 工作树',
@@ -25,7 +35,7 @@ window.__ModuleLoader__.load({
       desc: '为当前工作区创建一个任务工作树：每个仓库一条 git worktree，并打开一个新会话。不需要任何配置。',
       slugLabel: '任务名（分支名 wt/<任务名>）',
       slugPlaceholder: '例如 fix-hfp-audio',
-      slugHint: '可用字母、数字、点、下划线和连字符，最长 64 个字符。',
+      slugHint: '可用字母、数字、点、下划线和连字符，最长 64 个字符；不能含“..”、不能以“.”或“.lock”结尾，也不能用 Windows 保留设备名（如 CON、NUL）。',
       location: '将创建到：',
       baseLabel: '基线',
       baseCurrent: '当前工作区各仓库 HEAD（默认）',
@@ -34,13 +44,19 @@ window.__ModuleLoader__.load({
       creating: '正在创建…',
       working: '正在为各仓库检出工作树，第一次会慢一些，请稍候…',
       cancel: '取消',
-      invalidSlug: '任务名不合规：需以字母或数字开头，只能包含字母、数字、点、下划线和连字符，最长 64 个字符。',
+      invalidSlug: '任务名不合规：需以字母或数字开头，只能包含字母、数字、点、下划线和连字符，最长 64 个字符；不能含“..”、不能以“.”或“.lock”结尾，也不能是 Windows 保留设备名。',
       notWest: '这个工作区不是 west 工作区（向上找不到 .west/config），无法创建工作树。',
+      infoFailed: '无法从 Host 获取工作区信息，请刷新页面后重试。',
       createFailed: '创建失败',
+      doneTitle: '工作树已创建',
+      doneDesc: '工作树已创建并已打开新会话，但有以下提示：',
+      close: '关闭',
+      skippedNotGit: '跳过非 git 项目：',
+      reattached: '复用了已存在的同名分支（提交已保留）：',
       openFailed: '工作树已创建，但打开工作区失败。可以手动把该目录作为工作区添加：',
       removeMenu: '删除 west 工作树…',
       deleteTitle: '删除 west 工作树',
-      deleteDesc: '将删除这个工作树的目录并从侧栏移除该工作区；已合并的 wt/<任务名> 分支会删除，未合并的分支会保留并提示。会话记录会保留在“未分组”。',
+      deleteDesc: '将删除这个工作树的目录并从侧栏移除该工作区；已合并的 wt/<任务名> 分支会删除，未合并的分支会保留并提示。会话记录会保留在“未分组”。删除前请确认该工作树下没有仍在运行的会话。',
       deleteInfoSlug: '任务：',
       deleteInfoPath: '目录：',
       deleteInfoRepos: '仓库数：',
@@ -53,6 +69,7 @@ window.__ModuleLoader__.load({
       deleteClose: '关闭',
       deleteNotFound: '找不到这个工作树对应的登记记录（可能已经删除）。',
       branchesKeptNotice: '工作树已删除，但这些仓库的 wt/<任务名> 分支未合并、已保留：',
+      activeSessionsWarning: '该工作树下有正在运行的会话，删除会被 Host 拒绝；请先停止它们。',
     };
 
     const en = {
@@ -61,7 +78,7 @@ window.__ModuleLoader__.load({
       desc: 'Create a task worktree for this workspace — a git worktree per repository — and open a new session. No configuration needed.',
       slugLabel: 'Task name (branch wt/<name>)',
       slugPlaceholder: 'e.g. fix-hfp-audio',
-      slugHint: 'Letters, digits, dots, underscores and hyphens; 64 characters at most.',
+      slugHint: 'Letters, digits, dots, underscores and hyphens; 64 characters at most. No "..", no trailing "." or ".lock", and no Windows reserved device name (such as CON or NUL).',
       location: 'Will be created at:',
       baseLabel: 'Base',
       baseCurrent: 'Current HEAD of each repository (default)',
@@ -70,13 +87,19 @@ window.__ModuleLoader__.load({
       creating: 'Creating…',
       working: 'Checking out worktrees for all repositories; the first run takes a while.',
       cancel: 'Cancel',
-      invalidSlug: 'Invalid task name: start with a letter or digit; use letters, digits, dots, underscores or hyphens; 64 characters at most.',
+      invalidSlug: 'Invalid task name: start with a letter or digit; use letters, digits, dots, underscores or hyphens; 64 characters at most; do not use "..", a trailing "." or ".lock", or a Windows reserved device name.',
       notWest: 'This workspace is not a west workspace (no .west/config found upward), so no worktree can be created.',
+      infoFailed: 'Could not load workspace information from the Host; refresh the page and retry.',
       createFailed: 'Creation failed',
+      doneTitle: 'Worktree created',
+      doneDesc: 'The worktree was created and opened as a new session, with these notices:',
+      close: 'Close',
+      skippedNotGit: 'Skipped non-git projects: ',
+      reattached: 'Reattached existing branches (commits kept): ',
       openFailed: 'The worktree was created but the workspace could not be opened. Add this directory as a workspace manually:',
       removeMenu: 'Remove west worktree…',
       deleteTitle: 'Remove west worktree',
-      deleteDesc: 'This deletes the worktree directory and removes the workspace from the sidebar; merged wt/<task> branches are deleted while unmerged ones are kept and reported. Session history stays under "Ungrouped".',
+      deleteDesc: 'This deletes the worktree directory and removes the workspace from the sidebar; merged wt/<task> branches are deleted while unmerged ones are kept and reported. Session history stays under "Ungrouped". Make sure no session is still running in this worktree before deleting it.',
       deleteInfoSlug: 'Task: ',
       deleteInfoPath: 'Directory: ',
       deleteInfoRepos: 'Repositories: ',
@@ -89,6 +112,7 @@ window.__ModuleLoader__.load({
       deleteClose: 'Close',
       deleteNotFound: 'No worktree registry entry matches this workspace (it may already have been removed).',
       branchesKeptNotice: 'The worktree was removed, but these unmerged wt/<task> branches were kept: ',
+      activeSessionsWarning: 'Sessions are running in this worktree; removal will be refused until they stop.',
     };
 
     const CSS = [
@@ -102,6 +126,9 @@ window.__ModuleLoader__.load({
       '.dsh-wwt-input:focus{border-color:var(--dsw-alias-brand-primary)}',
       '.dsh-wwt-hint{margin:6px 0 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);word-break:break-all}',
       '.dsh-wwt-error{margin:10px 0 0;font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary);white-space:pre-wrap;word-break:break-word}',
+      '.dsh-wwt-notice{margin:10px 0 0;padding:8px 10px;border:.5px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-base);font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary);word-break:break-word}',
+      '.dsh-wwt-notice-item{margin:0 0 4px;white-space:pre-wrap}',
+      '.dsh-wwt-notice-item:last-child{margin-bottom:0}',
       '.dsh-wwt-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}',
       '.dsh-wwt-btn{height:32px;padding:0 14px;border:.5px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;cursor:pointer}',
       '.dsh-wwt-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}',
@@ -162,11 +189,13 @@ window.__ModuleLoader__.load({
       return useSyncExternalStore(subscribeDelete, () => deleteState, () => deleteState);
     }
 
-    // Cache of workspace paths that lie inside a west workspace (lower-cased, '\' separated).
+    // Cache of workspace paths that lie inside a west workspace (normalized, '\' separated).
     let westPaths = new Set();
     let worktreePaths = new Set();
     function normalizePath(value) {
-      return String(value ?? '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+      const text = String(value ?? '').replace(/\//g, '\\').replace(/\\+$/, '');
+      // Case-insensitive only for Windows drive / UNC paths; POSIX paths keep their case.
+      return (/^[A-Za-z]:/.test(text) || text.startsWith('\\\\')) ? text.toLowerCase() : text;
     }
     function isWestPath(value) {
       return westPaths.has(normalizePath(value));
@@ -230,6 +259,8 @@ window.__ModuleLoader__.load({
       const [slug, setSlug] = useState('');
       const [base, setBase] = useState('current');
       const [error, setError] = useState('');
+      const [notices, setNotices] = useState([]);
+      const [created, setCreated] = useState(false);
       const [busy, setBusy] = useState(false);
       const [info, setInfo] = useState({ ready: false });
       const [elapsed, setElapsed] = useState(0);
@@ -243,6 +274,8 @@ window.__ModuleLoader__.load({
         setSlug('');
         setBase('current');
         setError('');
+        setNotices([]);
+        setCreated(false);
         setBusy(false);
         setElapsed(0);
         setInfo({ ready: false });
@@ -258,14 +291,17 @@ window.__ModuleLoader__.load({
                 setInfo({ ready: true, isWest: false });
               }
             } else {
-              setInfo({ ready: true, isWest: false });
+              setInfo({ ready: true, failed: true });
+              setError((data && data.error) || t('infoFailed'));
             }
             if (Array.isArray(data && data.westPaths)) {
               westPaths = new Set(data.westPaths.map(normalizePath));
             }
           })
           .catch(() => {
-            if (alive) setInfo({ ready: true, isWest: false });
+            if (!alive) return;
+            setInfo({ ready: true, failed: true });
+            setError(t('infoFailed'));
           });
         const timer = setTimeout(() => {
           try {
@@ -328,13 +364,15 @@ window.__ModuleLoader__.load({
       if (!open) return null;
 
       const notWest = info.ready && info.isWest === false;
+      const unavailable = info.ready && info.failed === true;
+      const loading = !info.ready;
       const root = info.ready && info.isWest === true ? info.root : '';
 
       async function submit(event) {
         event.preventDefault();
-        if (busy || notWest) return;
+        if (busy || notWest || unavailable || created || loading) return;
         const name = slug.trim();
-        if (!SLUG_RE.test(name)) {
+        if (!isValidSlug(name)) {
           setError(t('invalidSlug'));
           return;
         }
@@ -364,6 +402,15 @@ window.__ModuleLoader__.load({
             setError((data && data.error) || t('createFailed') + ' (HTTP ' + response.status + ')');
             return;
           }
+          const warnings = Array.isArray(data.warnings)
+            ? data.warnings.filter((item) => typeof item === 'string' && item.trim() !== '')
+            : [];
+          const skipped = Array.isArray(data.skipped) ? data.skipped.filter(Boolean) : [];
+          const reused = Array.isArray(data.reusedBranches) ? data.reusedBranches.filter(Boolean) : [];
+          const collected = [];
+          if (skipped.length > 0) collected.push(t('skippedNotGit') + skipped.join(', '));
+          if (reused.length > 0) collected.push(t('reattached') + reused.join(', '));
+          collected.push(...warnings);
           let added = false;
           if (typeof state.opener === 'function') {
             try {
@@ -373,16 +420,113 @@ window.__ModuleLoader__.load({
             }
           }
           if (added) {
-            closeDialog();
+            if (collected.length > 0) {
+              setBusy(false);
+              setNotices(collected);
+              setCreated(true);
+            } else {
+              closeDialog();
+            }
             return;
           }
           setBusy(false);
+          setNotices(collected);
           setError(t('openFailed') + ' ' + data.path);
         } catch (err) {
           setBusy(false);
           setError(String((err && err.message) || err));
         }
       }
+
+      const noticeBlock = notices.length > 0
+        ? h(
+            'div',
+            { className: 'dsh-wwt-notice', role: 'status' },
+            notices.map((item, index) => h('p', { key: index, className: 'dsh-wwt-notice-item' }, item)),
+          )
+        : null;
+
+      const body = created
+        ? h(
+            React.Fragment,
+            null,
+            h('p', { className: 'dsh-wwt-desc' }, t('doneDesc')),
+            noticeBlock,
+            h(
+              'div',
+              { className: 'dsh-wwt-actions' },
+              h(
+                'button',
+                { type: 'button', className: 'dsh-wwt-btn dsh-wwt-primary', onClick: () => closeDialog() },
+                t('close'),
+              ),
+            ),
+          )
+        : h(
+            React.Fragment,
+            null,
+            h('p', { className: 'dsh-wwt-desc' }, t('desc')),
+            h('label', { className: 'dsh-wwt-label', htmlFor: 'dsh-wwt-slug' }, t('slugLabel')),
+            h('input', {
+              id: 'dsh-wwt-slug',
+              ref: inputRef,
+              className: 'dsh-wwt-input',
+              type: 'text',
+              value: slug,
+              disabled: busy || notWest || unavailable || loading,
+              placeholder: t('slugPlaceholder'),
+              autoComplete: 'off',
+              spellCheck: false,
+              'aria-invalid': error ? 'true' : undefined,
+              'aria-describedby': error ? 'dsh-wwt-slug-hint dsh-wwt-error' : 'dsh-wwt-slug-hint',
+              onChange: (event) => {
+                setSlug(event.target.value);
+                if (error) setError('');
+              },
+            }),
+            root ? h('p', { className: 'dsh-wwt-hint' }, t('location') + ' ' + joinPath(root, slug.trim() || '<slug>')) : null,
+            h('p', { id: 'dsh-wwt-slug-hint', className: 'dsh-wwt-hint' }, t('slugHint')),
+            h('label', { className: 'dsh-wwt-label', htmlFor: 'dsh-wwt-base' }, t('baseLabel')),
+            h(
+              'select',
+              {
+                id: 'dsh-wwt-base',
+                className: 'dsh-wwt-input',
+                value: base,
+                disabled: busy || notWest || unavailable || loading,
+                onChange: (event) => setBase(event.target.value),
+              },
+              h('option', { value: 'current' }, t('baseCurrent')),
+              h('option', { value: 'manifest' }, t('baseManifest')),
+            ),
+            notWest ? h('p', { className: 'dsh-wwt-error', role: 'alert' }, t('notWest')) : null,
+            noticeBlock,
+            error ? h('p', { id: 'dsh-wwt-error', className: 'dsh-wwt-error', role: 'alert' }, error) : null,
+            busy ? h('p', { className: 'dsh-wwt-hint', role: 'status' }, t('working') + '  ' + elapsed + 's') : null,
+            h(
+              'div',
+              { className: 'dsh-wwt-actions' },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dsh-wwt-btn',
+                  disabled: busy,
+                  onClick: () => closeDialog(),
+                },
+                t('cancel'),
+              ),
+              h(
+                'button',
+                {
+                  type: 'submit',
+                  className: 'dsh-wwt-btn dsh-wwt-primary',
+                  disabled: busy || notWest || unavailable || loading,
+                },
+                busy ? t('creating') : t('create'),
+              ),
+            ),
+          );
 
       return h(
         React.Fragment,
@@ -409,63 +553,8 @@ window.__ModuleLoader__.load({
               tabIndex: -1,
               onSubmit: submit,
             },
-            h('h2', { id: 'dsh-wwt-title', className: 'dsh-wwt-title' }, t('title')),
-            h('p', { className: 'dsh-wwt-desc' }, t('desc')),
-            h('label', { className: 'dsh-wwt-label', htmlFor: 'dsh-wwt-slug' }, t('slugLabel')),
-            h('input', {
-              id: 'dsh-wwt-slug',
-              ref: inputRef,
-              className: 'dsh-wwt-input',
-              type: 'text',
-              value: slug,
-              disabled: busy || notWest,
-              placeholder: t('slugPlaceholder'),
-              autoComplete: 'off',
-              spellCheck: false,
-              'aria-invalid': error ? 'true' : undefined,
-              'aria-describedby': error ? 'dsh-wwt-slug-hint dsh-wwt-error' : 'dsh-wwt-slug-hint',
-              onChange: (event) => {
-                setSlug(event.target.value);
-                if (error) setError('');
-              },
-            }),
-            root ? h('p', { className: 'dsh-wwt-hint' }, t('location') + ' ' + joinPath(root, slug.trim() || '<slug>')) : null,
-            h('p', { id: 'dsh-wwt-slug-hint', className: 'dsh-wwt-hint' }, t('slugHint')),
-            h('label', { className: 'dsh-wwt-label', htmlFor: 'dsh-wwt-base' }, t('baseLabel')),
-            h(
-              'select',
-              {
-                id: 'dsh-wwt-base',
-                className: 'dsh-wwt-input',
-                value: base,
-                disabled: busy || notWest,
-                onChange: (event) => setBase(event.target.value),
-              },
-              h('option', { value: 'current' }, t('baseCurrent')),
-              h('option', { value: 'manifest' }, t('baseManifest')),
-            ),
-            notWest ? h('p', { className: 'dsh-wwt-error', role: 'alert' }, t('notWest')) : null,
-            error ? h('p', { id: 'dsh-wwt-error', className: 'dsh-wwt-error', role: 'alert' }, error) : null,
-            busy ? h('p', { className: 'dsh-wwt-hint', role: 'status' }, t('working') + '  ' + elapsed + 's') : null,
-            h(
-              'div',
-              { className: 'dsh-wwt-actions' },
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'dsh-wwt-btn',
-                  disabled: busy,
-                  onClick: () => closeDialog(),
-                },
-                t('cancel'),
-              ),
-              h(
-                'button',
-                { type: 'submit', className: 'dsh-wwt-btn dsh-wwt-primary', disabled: busy || notWest },
-                busy ? t('creating') : t('create'),
-              ),
-            ),
+            h('h2', { id: 'dsh-wwt-title', className: 'dsh-wwt-title' }, created ? t('doneTitle') : t('title')),
+            body,
           ),
         ),
       );
@@ -600,7 +689,7 @@ window.__ModuleLoader__.load({
             setBusy(false);
             const message = (data && data.error) || t('deleteFailed') + ' (HTTP ' + response.status + ')';
             setError(message);
-            if (force !== true && /uncommitted changes|refusing to remove/i.test(message)) setCanForce(true);
+            if (force !== true && data && data.forceable === true) setCanForce(true);
             return;
           }
           let workspaceError = null;
@@ -663,6 +752,13 @@ window.__ModuleLoader__.load({
             ready ? h('p', { className: 'dsh-wwt-meta' }, t('deleteInfoSlug') + worktree.slug) : null,
             ready ? h('p', { className: 'dsh-wwt-meta' }, t('deleteInfoPath') + (state.path || '')) : null,
             ready ? h('p', { className: 'dsh-wwt-meta' }, t('deleteInfoRepos') + worktree.repos) : null,
+            ready && worktree.activeSessions > 0
+              ? h(
+                  'p',
+                  { className: 'dsh-wwt-notice', role: 'status' },
+                  t('activeSessionsWarning') + ' (' + worktree.activeSessions + ')',
+                )
+              : null,
             error ? h('p', { className: 'dsh-wwt-error', role: 'alert' }, error) : null,
             busy ? h('p', { className: 'dsh-wwt-hint', role: 'status' }, t('deleteWorking') + '  ' + elapsed + 's') : null,
             h(

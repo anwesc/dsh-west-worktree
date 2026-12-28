@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import argparse
 import configparser
+import fnmatch
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -26,10 +28,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+WINDOWS_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL"} | {
+    f"{prefix}{i}" for prefix in ("COM", "LPT") for i in range(1, 10)
+}
 REGISTRY_NAME = "worktrees.json"
 LOCK_NAME = "west-wt.lock"
 SOURCE_NAME = "wt-source.json"
 LOCK_STALE_SECONDS = 30 * 60
+HOOK_TIMEOUT_SECONDS = 600
+HOOK_TOTAL_TIMEOUT_SECONDS = 30 * 60
 # Workspace-root entries never mirrored into a new worktree. Projects (their own
 # worktrees are created) are excluded separately; `.scratch` is temp per the
 # workspace rules; `.dsh-plugins` is this plugin's own source directory.
@@ -41,10 +48,18 @@ IGNORED_ANY_NAMES = {
     ".git", ".scratch", "node_modules", ".venv", "venv", "__pycache__",
     ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cache",
 }
+MIRROR_SENSITIVE_RE = re.compile(
+    r"(?i)(^\.env($|\.)|\.(pem|key|pfx|p12)$|credential|secret|token|"
+    r"^id_rsa|^id_ed25519|^\.npmrc$|^\.pypirc$|^\.netrc$|^\.aws$|^\.ssh$)"
+)
 
 
 class WtError(Exception):
     """A user-facing failure; the message is shown verbatim."""
+
+    def __init__(self, message: str, *, forceable: bool = False):
+        super().__init__(message)
+        self.forceable = forceable
 
 
 def _run(cmd: list[str], cwd: Path | None = None, timeout: float | None = None) -> str:
@@ -106,6 +121,20 @@ def registry_path(owner: Path) -> Path:
     return owner / ".west" / REGISTRY_NAME
 
 
+def _target_belongs_to(target: Path, owner: Path) -> bool:
+    """True when `target` carries a wt-source marker that names `owner`."""
+    marker = target / ".west" / SOURCE_NAME
+    try:
+        data = json.loads(marker.read_text(encoding="utf-8"))
+        workspace = data.get("workspace")
+        return isinstance(workspace, str) and (
+            os.path.normcase(str(Path(workspace).resolve()))
+            == os.path.normcase(str(owner.resolve()))
+        )
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def load_registry(owner: Path) -> dict:
     path = registry_path(owner)
     if not path.is_file():
@@ -126,30 +155,120 @@ def save_registry(owner: Path, data: dict) -> None:
     os.replace(tmp, path)
 
 
+def _read_lock_pid(path: Path) -> int | None:
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not text:
+        return None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        data = text.splitlines()[0].strip()
+    if isinstance(data, dict):
+        data = data.get("pid")
+    if isinstance(data, bool):
+        return None
+    try:
+        pid = int(data)
+    except (TypeError, ValueError):
+        return None
+    return pid if pid > 0 else None
+
+
+def _pid_alive(pid: int) -> bool | None:
+    """True/False when process liveness can be determined, None when unknown."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel32.OpenProcess.restype = wintypes.HANDLE
+            kernel32.GetExitCodeProcess.argtypes = [
+                wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)
+            ]
+            kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+            kernel32.CloseHandle.restype = wintypes.BOOL
+            handle = kernel32.OpenProcess(0x1000, False, int(pid))
+            if not handle:
+                return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED: exists, not ours
+            try:
+                code = wintypes.DWORD()
+                if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                    return None
+                return code.value == 259  # STILL_ACTIVE
+            finally:
+                kernel32.CloseHandle(handle)
+        except Exception:  # noqa: BLE001 - liveness is best effort
+            return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return None
+    return True
+
+
 class RegistryLock:
     def __init__(self, owner: Path):
         self.path = owner / ".west" / LOCK_NAME
         self.owner = owner
         self.fd: int | None = None
 
+    def _stale(self) -> bool:
+        try:
+            age = time.time() - self.path.stat().st_mtime
+        except OSError:
+            return False
+        pid = _read_lock_pid(self.path)
+        if pid is not None:
+            alive = _pid_alive(pid)
+            if alive is False:
+                return True
+            if alive is True:
+                return False
+        return age > LOCK_STALE_SECONDS
+
     def __enter__(self) -> "RegistryLock":
         self.owner.joinpath(".west").mkdir(parents=True, exist_ok=True)
-        try:
-            if self.path.exists() and time.time() - self.path.stat().st_mtime > LOCK_STALE_SECONDS:
+        for attempt in range(2):
+            try:
+                self.fd = os.open(str(self.path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError as exc:
+                if attempt == 0 and self._stale():
+                    self.path.unlink(missing_ok=True)
+                    continue
+                raise WtError(
+                    f"another west-wt operation is running (lock {self.path}); "
+                    "wait for it to finish, then retry"
+                ) from exc
+            try:
+                payload = json.dumps({"pid": os.getpid(), "started": time.time()})
+                os.write(self.fd, (payload + "\n").encode("utf-8"))
+            except OSError:
+                os.close(self.fd)
+                self.fd = None
                 self.path.unlink(missing_ok=True)
-            self.fd = os.open(str(self.path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(self.fd, f"{os.getpid()}\n".encode())
-        except FileExistsError as exc:
-            raise WtError(
-                f"another west-wt operation is running (lock {self.path}); "
-                "wait for it to finish, then retry"
-            ) from exc
-        return self
+                raise
+            return self
+        raise WtError(f"could not acquire lock {self.path}")
 
     def __exit__(self, *exc) -> None:
         if self.fd is not None:
             os.close(self.fd)
-        self.path.unlink(missing_ok=True)
+            self.fd = None
+        # Only remove our own lock; a stale-lock takeover may have replaced it.
+        if _read_lock_pid(self.path) == os.getpid():
+            self.path.unlink(missing_ok=True)
 
 
 def west_bin() -> list[str]:
@@ -184,6 +303,12 @@ def ensure_slug(slug: str) -> str:
         raise WtError(
             "slug must be 1-64 characters of letters, digits, '.', '_' or '-' and start with a letter or digit"
         )
+    if ".." in slug or slug.endswith(".") or slug.lower().endswith(".lock"):
+        raise WtError(
+            "slug must not contain '..', end with '.', or end with '.lock' (it becomes git branch wt/<slug>)"
+        )
+    if slug.split(".", 1)[0].upper() in WINDOWS_RESERVED_NAMES:
+        raise WtError(f"slug '{slug}' is a reserved Windows device name; pick another task name")
     return slug
 
 
@@ -223,6 +348,7 @@ def cmd_create(args) -> dict:
         branch = f"wt/{slug}"
         plan: list[dict] = []
         missing: list[str] = []
+        manifest_fallbacks: list[str] = []
         for name, rel in projects:
             src = ws / rel
             if not (src / ".git").exists():
@@ -232,7 +358,11 @@ def cmd_create(args) -> dict:
             sha = head
             if base_mode == "manifest":
                 # west's manifest revision may be a sha or a branch; resolve locally if possible.
-                sha = _manifest_sha(ws, name, rel) or head
+                resolved = _manifest_sha(ws, name, rel)
+                if resolved is None:
+                    manifest_fallbacks.append(rel)
+                else:
+                    sha = resolved
             plan.append({"name": name, "path": rel, "source": src, "sha": sha})
         if not plan:
             raise WtError("no git repositories found in this workspace")
@@ -325,9 +455,16 @@ def cmd_create(args) -> dict:
             mirrored: list[str] = []
             hook_results: list[dict] = []
             sync_warnings: list[str] = []
+            if manifest_fallbacks:
+                sync_warnings.append(
+                    "manifest revision could not be resolved; fell back to current HEAD for: "
+                    + ", ".join(manifest_fallbacks)
+                )
             if not getattr(args, "no_mirror", False):
                 try:
-                    mirrored, mirror_warnings = mirror_workspace_root(ws, target, [p for _, p in projects])
+                    # Mirror from the registry owner so root config and hooks share
+                    # one "source workspace" even when creating from a derived worktree.
+                    mirrored, mirror_warnings = mirror_workspace_root(owner, target, [p for _, p in projects])
                     sync_warnings.extend(mirror_warnings)
                 except Exception as exc:  # noqa: BLE001
                     sync_warnings.append(f"workspace-root mirror failed: {exc}")
@@ -349,6 +486,7 @@ def cmd_create(args) -> dict:
                 "workspace": str(owner),
                 "mirrored": mirrored,
                 "hooks": hook_results,
+                "manifestFallbacks": manifest_fallbacks,
                 "repos": [
                     {"name": it["name"], "path": it["path"], "sha": it["sha"]} for it in plan
                 ],
@@ -373,6 +511,7 @@ def cmd_create(args) -> dict:
         "repos": len(plan),
         "skipped": missing,
         "reusedBranches": reused,
+        "manifestFallbacks": manifest_fallbacks,
         "mirrored": mirrored,
         "hooks": hook_results,
         "warnings": sync_warnings,
@@ -414,35 +553,45 @@ def _remove_path(path: Path) -> None:
     if path.is_dir():
         for entry in list(os.scandir(path)):
             _remove_path(Path(entry.path))
-        path.rmdir()
+        try:
+            path.rmdir()
+        except PermissionError:
+            os.chmod(path, stat.S_IWRITE)
+            path.rmdir()
     elif os.path.lexists(path):
-        path.unlink()
+        try:
+            path.unlink()
+        except PermissionError:
+            # Windows refuses to unlink read-only files (git objects, copied configs).
+            os.chmod(path, stat.S_IWRITE)
+            path.unlink()
 
 
-def _leftover_files(root: Path, ignored_top: set[str]) -> list[str]:
-    """Files/links (recursively) outside `.west` and the mirrored top-level entries."""
+def _leftover_files(
+    root: Path, ignored_top: set[str], project_paths: list[str] | None = None
+) -> list[str]:
+    """Files/links outside `.west`, mirrored top-level entries and project worktrees."""
+    skip_paths = {
+        p.replace("\\", "/").strip("/") for p in (project_paths or []) if p
+    }
     leftovers: list[str] = []
 
-    def walk(directory: Path) -> None:
+    def walk(directory: Path, top: bool) -> None:
         for entry in os.scandir(directory):
             child = Path(entry.path)
+            rel = child.relative_to(root).as_posix()
+            if rel in skip_paths:
+                continue
+            if top and (entry.name == ".west" or entry.name in ignored_top):
+                continue
             if _is_link(child):
-                leftovers.append(child.relative_to(root).as_posix())
+                leftovers.append(rel)
             elif child.is_dir():
-                walk(child)
+                walk(child, False)
             elif child.is_file():
-                leftovers.append(child.relative_to(root).as_posix())
+                leftovers.append(rel)
 
-    for entry in os.scandir(root):
-        if entry.name == ".west" or entry.name in ignored_top:
-            continue
-        child = Path(entry.path)
-        if _is_link(child):
-            leftovers.append(entry.name)
-        elif child.is_dir():
-            walk(child)
-        elif child.is_file():
-            leftovers.append(entry.name)
+    walk(root, True)
     return leftovers
 
 
@@ -487,6 +636,20 @@ def _copy_dir_config(src: Path, dest: Path, src_root: Path, dest_root: Path) -> 
             shutil.copy2(child_src, child_dest)
 
 
+def _mirror_exclude_patterns(ws: Path) -> list[str]:
+    """Root-entry name patterns from `<source>/.west/mirror-exclude`."""
+    try:
+        text = (ws / ".west" / "mirror-exclude").read_text(encoding="utf-8")
+    except OSError:
+        return []
+    patterns: list[str] = []
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            patterns.append(line)
+    return patterns
+
+
 def mirror_workspace_root(ws: Path, target: Path, project_paths: list[str]) -> tuple[list[str], list[str]]:
     """Mirror non-project entries of the workspace root into a fresh worktree.
 
@@ -495,6 +658,7 @@ def mirror_workspace_root(ws: Path, target: Path, project_paths: list[str]) -> t
     the new worktree's own ``agent``), external links keep their target.
     """
     project_tops = {p.replace("\\", "/").split("/")[0] for p in project_paths}
+    exclude_patterns = _mirror_exclude_patterns(ws)
     copied: list[str] = []
     warnings: list[str] = []
     for item in sorted(os.scandir(ws), key=lambda entry: entry.name):
@@ -502,6 +666,8 @@ def mirror_workspace_root(ws: Path, target: Path, project_paths: list[str]) -> t
         if name in IGNORED_ROOT_NAMES or name in project_tops:
             continue
         if name.startswith("build-"):
+            continue
+        if any(fnmatch.fnmatch(name, pattern) for pattern in exclude_patterns):
             continue
         src = Path(item.path)
         dest = target / name
@@ -521,6 +687,13 @@ def mirror_workspace_root(ws: Path, target: Path, project_paths: list[str]) -> t
             copied.append(name)
         except Exception as exc:  # noqa: BLE001
             warnings.append(f"mirror '{name}' failed: {exc}")
+    sensitive = [name for name in copied if MIRROR_SENSITIVE_RE.search(name)]
+    if sensitive:
+        warnings.append(
+            "mirrored workspace-root entries that may contain credentials: "
+            + ", ".join(sensitive)
+            + "; review them or add patterns to .west/mirror-exclude"
+        )
     return copied, warnings
 
 
@@ -546,7 +719,12 @@ def run_post_create_hooks(owner: Path, target: Path, slug: str, branch: str, bas
         "WEST_WT_BRANCH": branch,
         "WEST_WT_BASE": base,
     }
+    deadline = time.monotonic() + HOOK_TOTAL_TIMEOUT_SECONDS
     for script in scripts:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            results.append({"name": script.name, "ok": False, "error": "post-create hook time budget exceeded"})
+            break
         suffix = script.suffix.lower()
         if suffix == ".py":
             cmd = [sys.executable, str(script)]
@@ -573,7 +751,7 @@ def run_post_create_hooks(owner: Path, target: Path, slug: str, branch: str, bas
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=600,
+                timeout=min(HOOK_TIMEOUT_SECONDS, remaining),
             )
         except Exception as exc:  # noqa: BLE001
             results.append({"name": script.name, "ok": False, "error": str(exc)[:600]})
@@ -645,10 +823,31 @@ def cmd_remove(args) -> dict:
         if entry is None:
             raise WtError(f"unknown worktree '{slug}' (see: west-wt list)")
         target = Path(entry["path"])
+        repos = entry.get("repos", [])
+        mirrored_names = set(entry.get("mirrored") or [])
 
-        dirty: list[str] = []
-        if target.is_dir():
-            for repo in entry.get("repos", []):
+        # The registry path must still look like a worktree this tool created
+        # from `owner`; otherwise a stale entry could delete an unrelated dir.
+        if os.path.lexists(target) and not _is_link(target) and target.is_dir():
+            if not _target_belongs_to(target, owner):
+                raise WtError(
+                    f"refusing to remove: {target} does not carry a .west/wt-source.json marker for {owner}"
+                )
+
+        # Preflight every non-force blocker before anything is deleted, so a
+        # refused removal leaves the worktrees, branches and registry untouched.
+        # Project worktree directories are removed by git below and are therefore
+        # not user leftovers; anything else outside `.west` and the mirrored
+        # workspace-root entries blocks the removal unless --force is given.
+        if not args.force and os.path.lexists(target):
+            if _is_link(target) or not target.is_dir():
+                raise WtError(
+                    f"worktree path is not a plain directory: {target}; pass --force to delete it",
+                    forceable=True,
+                )
+        if not args.force and target.is_dir():
+            dirty: list[str] = []
+            for repo in repos:
                 wt = target / repo["path"]
                 if not (wt / ".git").exists():
                     continue
@@ -658,60 +857,61 @@ def cmd_remove(args) -> dict:
                     continue
                 if status:
                     dirty.append(repo["path"])
-            if dirty and not args.force:
+            if dirty:
                 raise WtError(
                     "refusing to remove: uncommitted changes in " + ", ".join(dirty)
-                    + " (commit/stash them, or pass --force)"
+                    + " (commit/stash them, or pass --force)",
+                    forceable=True,
+                )
+            leftover = _leftover_files(target, mirrored_names, [r["path"] for r in repos])
+            if leftover:
+                raise WtError(
+                    "worktree directory still has files outside the mirrored workspace-root config: "
+                    + ", ".join(leftover[:8])
+                    + (" ..." if len(leftover) > 8 else "")
+                    + "; pass --force to delete it",
+                    forceable=True,
                 )
 
-        kept_branches: list[str] = []
-        for repo in entry.get("repos", []):
+        # Remove the repository worktrees first; keep branches and the registry
+        # entry until the directory is really gone, so a failure can be retried.
+        for repo in repos:
             src = owner / repo["path"]
             wt = target / repo["path"]
-            if (src / ".git").exists() or (src / ".git").is_file():
-                if wt.exists():
-                    try:
-                        if args.force:
-                            git(src, "worktree", "remove", "--force", str(wt))
-                        else:
-                            git(src, "worktree", "remove", str(wt))
-                    except WtError:
-                        if not args.force:
-                            raise
+            if not (src / ".git").exists():
+                continue
+            if wt.exists():
                 try:
-                    git(src, "worktree", "prune")
-                except WtError:
-                    pass
-                if (src / ".git").exists() or (src / ".git").is_file():
-                    try:
-                        if args.force:
-                            git(src, "branch", "-D", entry["branch"])
-                        else:
-                            try:
-                                git(src, "branch", "-d", entry["branch"])
-                            except WtError:
-                                kept_branches.append(repo["path"])
-                    except WtError:
-                        pass
+                    if args.force:
+                        git(src, "worktree", "remove", "--force", str(wt))
+                    else:
+                        git(src, "worktree", "remove", str(wt))
+                except WtError as exc:
+                    if not args.force:
+                        raise WtError(str(exc), forceable=True) from exc
+            try:
+                git(src, "worktree", "prune")
+            except WtError:
+                pass
 
         if os.path.lexists(target):
-            mirrored_names = set(entry.get("mirrored") or [])
-            if args.force:
-                _remove_path(target)
-            else:
-                # Expected leftovers after the repo worktrees are gone: our `.west`
-                # scaffolding, the workspace-root entries mirrored at creation and
-                # whatever a hook regenerated under those names. Everything else is
-                # user data and blocks the removal unless --force is given.
-                leftover = _leftover_files(target, mirrored_names)
-                if leftover:
-                    raise WtError(
-                        "worktree directory still has files outside the mirrored workspace-root config: "
-                        + ", ".join(leftover[:8])
-                        + (" ..." if len(leftover) > 8 else "")
-                        + "; pass --force to delete it"
-                    )
-                _remove_path(target)
+            _remove_path(target)
+
+        kept_branches: list[str] = []
+        for repo in repos:
+            src = owner / repo["path"]
+            if not (src / ".git").exists():
+                continue
+            try:
+                if args.force:
+                    git(src, "branch", "-D", entry["branch"])
+                else:
+                    try:
+                        git(src, "branch", "-d", entry["branch"])
+                    except WtError:
+                        kept_branches.append(repo["path"])
+            except WtError:
+                pass
 
         del reg["worktrees"][slug]
         save_registry(owner, reg)
@@ -821,7 +1021,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except WtError as exc:
         if args.json:
-            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+            payload = {"ok": False, "error": str(exc)}
+            if getattr(exc, "forceable", False):
+                payload["forceable"] = True
+            print(json.dumps(payload, ensure_ascii=False))
         else:
             print(f"error: {exc}", file=sys.stderr)
         return 1

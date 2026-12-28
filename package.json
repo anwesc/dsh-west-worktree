@@ -1,6 +1,6 @@
 {
   "name": "dsh-west-worktree",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "Create a complete west worktree workspace for a task and open it as a new session.",
   "license": "MIT",
@@ -18,7 +18,11 @@
     "url": "https://github.com/anwesc/dsh-west-worktree/issues"
   },
   "scripts": {
-    "test": "python -m unittest discover -s tests -v"
+    "test": "python -m unittest discover -s tests -v",
+    "check": "node --check index.js && node --check client.js && node --test tests/host.test.mjs"
+  },
+  "engines": {
+    "dsh": "^0.4.0-rc.1"
   },
   "exports": {
     ".": "./index.js",
@@ -34,7 +38,8 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
-    "tests",
+    "tests/test_west_wt.py",
+    "tests/host.test.mjs",
     "icon.svg",
     "README.md"
   ],
