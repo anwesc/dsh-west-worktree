@@ -28,6 +28,8 @@ python cli\west_wt.py remove my-task --force
 
 Plugins > Add plugin > pick this directory (or `plugin_manager install_bundle` with this absolute path), then enable the bundle in the desktop profile. Changes affect every session in that profile.
 
+Published on npm as [`dsh-west-worktree`](https://www.npmjs.com/package/dsh-west-worktree): install it with `plugin_manager install_bundle` using target `dsh-west-worktree` (or `npm install dsh-west-worktree` in your DSH profile).
+
 ## Tests
 
 ```powershell

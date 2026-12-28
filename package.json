@@ -1,10 +1,13 @@
 {
   "name": "dsh-west-worktree",
   "version": "1.0.0",
-  "private": true,
   "type": "module",
   "description": "Create a complete west worktree workspace for a task and open it as a new session.",
   "license": "MIT",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "west", "worktree", "zephyr"],
   "repository": {
     "type": "git",
