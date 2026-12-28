@@ -2,12 +2,20 @@
 
 一个本地 DSH 插件包 + 独立 CLI：用每个仓库一条 git worktree 的方式，为每个任务创建独立的 west 工作区。无需配置：从 `.west/config` 自动识别源工作区，新工作树默认建在源工作区同级的 `<源目录名>-wt/<任务名>`。
 
-## 目录结构
+## 安装到 DSH
 
-- `cli/west_wt.py` — 独立 Python CLI（`info` / `create` / `list` / `remove`），无第三方依赖。
-- `index.js` — DSH Host 插件：`west_worktree` 工具、`/west-worktree/api` 接口、west 工作区识别。
-- `client.js` — DSH 客户端插件：在每个 west 工作区的「更多」菜单里加「新建 west 工作树」（非 west 工作区不显示），在已登记的工作树工作区菜单里加「删除 west 工作树…」，并承载两个弹窗。
-- `cordis.patch.yml` — 插入插件行；不需要预先写配置。
+Plugins > Add plugin > 选择本目录（或对当前绝对路径调用 `plugin_manager install_bundle`），然后在桌面端 Profile 中启用这个插件包。改动会作用于该 Profile 下的所有会话。
+
+已发布到 npm：[`dsh-west-worktree`](https://www.npmjs.com/package/dsh-west-worktree)。用 `plugin_manager install_bundle` 并以 `dsh-west-worktree` 为目标安装，或在 DSH Profile 里执行 `npm install dsh-west-worktree`。
+
+## 在 DSH 中使用
+
+1. 在侧栏某个 west 工作区的「更多」菜单（或右键）里点「新建 west 工作树」。
+2. 填任务名，选择基线（当前 HEAD / west.yml 固定版本），点「创建并打开会话」。
+3. 插件为每个仓库创建一条 git worktree，新目录会加为工作区并打开一个新会话。镜像/钩子告警、跳过的非 git 项目、复用的同名分支、manifest 回退会以提示显示在弹窗里。
+4. 删除：在该工作树工作区的「更多」菜单（或右键）里点「删除 west 工作树…」。有未提交改动或根目录多余文件时会拒绝并提供强制删除；有会话正在该工作树里运行时会拒绝，需先停止会话。
+
+非 west 工作区不会显示创建工作树的菜单入口；只有本插件创建并在登记表里的工作树才会显示删除入口。更详细的说明见 [使用说明](docs/DETAIL.md)。
 
 ## 命令行
 
@@ -24,29 +32,9 @@ python cli\west_wt.py remove my-task --force
 
 `--json` 让每个命令只输出一个 JSON 对象；失败时输出 `{"ok":false,"error":...}` 并退出 1，能用 `--force` 解决的拒绝会额外带 `"forceable":true`。
 
+## 运行要求
+
 需要 Python 3.8+、`git` 和 `west`（在 PATH 中，或能被同一个 Python 导入）。DSH Host 默认依次尝试 `python`、`python3`、`py`；可在插件配置的 `python` 字段指定解释器。
-
-## 在 DSH 中安装
-
-Plugins > Add plugin > 选择本目录（或对当前绝对路径调用 `plugin_manager install_bundle`），然后在桌面端 Profile 中启用这个插件包。改动会作用于该 Profile 下的所有会话。
-
-已发布到 npm：[`dsh-west-worktree`](https://www.npmjs.com/package/dsh-west-worktree)。用 `plugin_manager install_bundle` 并以 `dsh-west-worktree` 为目标安装，或在 DSH Profile 里执行 `npm install dsh-west-worktree`。
-
-## 测试
-
-```powershell
-python -m unittest discover -s tests -v
-npm run check
-```
-
-覆盖范围：任务名校验、工作区根条目镜像（文件、忽略项、junction 重定向、exclude 排除规则、疑似凭据告警）、符号链接安全的删除、真实 git 仓库的创建/删除流程、失效锁接管、标记校验，以及 `"forceable"` JSON 拒绝。`npm run check` 运行 JS 语法检查和 Host 插件测试（运行中会话统计与删除拒绝）。
-
-## 发布
-
-- `CI` 在每次推送到 `main` 和 Pull Request 时运行测试和 `npm pack --dry-run`。
-- `release` 在推送 `v*` tag 时通过 Trusted Publishing（GitHub OIDC）发布到 npm。tag 必须与 `package.json` 的版本一致；已发布的版本会跳过。
-- npmjs.com 一次性配置：包 **dsh-west-worktree** → Settings → Trusted publishing → GitHub Actions：user `anwesc`、repository `dsh-west-worktree`、workflow `release.yml`，并允许 `npm publish`。
-- 发布步骤：修改 `package.json` 版本，提交，`git tag vX.Y.Z`，`git push origin main --tags`。
 
 ## 注意事项
 
@@ -64,3 +52,7 @@ npm run check
 - `remove` 把 `.west` 和镜像过来的根条目（以及钩子在这些名字下重新生成的内容）当作自己的脚手架；根目录下其他任何文件都会阻止非强制删除。删除过程从不跟随符号链接或 junction。
 - 删除菜单项会先确认，再通过同一个 API 执行 `remove`，然后从侧栏移除该工作树对应的 DSH 工作区（会话记录保留在「未分组」）。拒绝信息带 `"forceable":true`（未提交改动或多余文件）时，弹窗会提供强制删除操作；非强制删除保留了未合并分支时，弹窗会列出这些分支，而不是静默关闭。
 - 硬件（串口、开发板）不会被工作树隔离。
+
+## 维护
+
+插件目录结构、本地测试、CI 和 npm 发布流程见 [维护与发布](docs/MAINTAINING.md)。
