@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "West worktree",
-    "description": "Create a complete worktree workspace for a west task — one git worktree per project — and open it as a new DSH session. Adds a sidebar button, a dialog, and the west_worktree tool.",
+    "description": "Create and manage isolated multi-repository west workspaces, with one git worktree and task branch per project, a DSH management page, dialogs, and the west_worktree tool.",
     "detail": "docs/DETAIL.md"
   }
 }
