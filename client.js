@@ -120,6 +120,10 @@ window.__ModuleLoader__.load({
       managerLoading: '正在加载…',
       managerWorking: '正在处理…',
       managerClose: '关闭',
+      managerPanelPosition: '入口位置',
+      managerPositionFront: '靠前',
+      managerPositionDefault: '默认',
+      managerPositionBack: '靠后',
     };
 
     const en = {
@@ -212,6 +216,10 @@ window.__ModuleLoader__.load({
       managerLoading: 'Loading…',
       managerWorking: 'Working…',
       managerClose: 'Close',
+      managerPanelPosition: 'Panel position',
+      managerPositionFront: 'Top',
+      managerPositionDefault: 'Default',
+      managerPositionBack: 'Bottom',
     };
 
     const CSS = [
@@ -237,6 +245,8 @@ window.__ModuleLoader__.load({
       '.dsh-wwt-manager-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}',
       '.dsh-wwt-manager-toolbar .dsh-wwt-input{width:auto;min-width:150px;height:32px;flex:1 1 180px}',
       '.dsh-wwt-manager-toolbar select.dsh-wwt-input{flex:0 1 220px}',
+      '.dsh-wwt-position{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap}',
+      '.dsh-wwt-position .dsh-wwt-input{width:auto;min-width:72px;height:32px;padding:0 8px;font-size:12px}',
       '.dsh-wwt-manager-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}',
       '.dsh-wwt-stat{padding:8px 10px;border:.5px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base)}',
       '.dsh-wwt-stat b{display:block;font-size:16px;line-height:22px}',
@@ -365,6 +375,43 @@ window.__ModuleLoader__.load({
     }
     function useManagerState() {
       return useSyncExternalStore(subscribeManager, () => managerState, () => managerState);
+    }
+
+    const PANEL_POSITION_KEY = 'dsh-west-worktree-panel-position';
+    const PANEL_ORDER_VALUES = { front: 0.9, default: 5, back: 1000 };
+    function readPanelPosition() {
+      try {
+        const value = localStorage.getItem(PANEL_POSITION_KEY);
+        return value === 'front' || value === 'back' ? value : 'default';
+      } catch {
+        return 'default';
+      }
+    }
+    let panelPosition = readPanelPosition();
+    const panelPositionListeners = new Set();
+    function emitPanelPosition() {
+      for (const listener of panelPositionListeners) listener();
+    }
+    function subscribePanelPosition(listener) {
+      panelPositionListeners.add(listener);
+      return () => panelPositionListeners.delete(listener);
+    }
+    function setPanelPosition(value) {
+      const next = value === 'front' || value === 'back' ? value : 'default';
+      if (next === panelPosition) return;
+      panelPosition = next;
+      try {
+        localStorage.setItem(PANEL_POSITION_KEY, next);
+      } catch {
+        /* ignore */
+      }
+      emitPanelPosition();
+    }
+    function panelOrderValue() {
+      return PANEL_ORDER_VALUES[panelPosition] ?? PANEL_ORDER_VALUES.default;
+    }
+    function usePanelPosition() {
+      return useSyncExternalStore(subscribePanelPosition, () => panelPosition, () => panelPosition);
     }
 
     // Cache of workspace paths that lie inside a west workspace (normalized, '\' separated).
@@ -1082,6 +1129,7 @@ window.__ModuleLoader__.load({
       const [refreshKey, setRefreshKey] = useState(0);
       const [copyToast, setCopyToast] = useState('');
       const copyTimer = useRef(null);
+      const panelPositionValue = usePanelPosition();
 
       useEffect(() => () => {
         if (copyTimer.current) clearTimeout(copyTimer.current);
@@ -1339,6 +1387,22 @@ window.__ModuleLoader__.load({
                         onClick: () => openCreate(currentSource.workspace),
                       },
                       t('managerCreate'),
+                    ),
+                    h(
+                      'label',
+                      { className: 'dsh-wwt-position' },
+                      h('span', null, t('managerPanelPosition')),
+                      h(
+                        'select',
+                        {
+                          className: 'dsh-wwt-input',
+                          value: panelPositionValue,
+                          onChange: (event) => setPanelPosition(event.target.value),
+                        },
+                        h('option', { value: 'front' }, t('managerPositionFront')),
+                        h('option', { value: 'default' }, t('managerPositionDefault')),
+                        h('option', { value: 'back' }, t('managerPositionBack')),
+                      ),
                     ),
                   ),
                   h(
@@ -1706,18 +1770,31 @@ window.__ModuleLoader__.load({
             }),
           ),
         );
-        ctx.slots.inject('sidebar.panellist', () =>
-          ctx.slots.register(
-            {
-              name: 'sidebar.panellist',
-              id: MANAGER_PANEL_ID,
-              order: 5,
-              locale: NS,
-              label: () => t('managerButton'),
-            },
-            GridIcon,
-          ),
-        );
+        ctx.slots.inject('sidebar.panellist', () => {
+          let dispose = null;
+          const sync = () => {
+            if (dispose) {
+              dispose();
+              dispose = null;
+            }
+            dispose = ctx.slots.register(
+              {
+                name: 'sidebar.panellist',
+                id: MANAGER_PANEL_ID,
+                order: panelOrderValue(),
+                locale: NS,
+                label: () => t('managerButton'),
+              },
+              GridIcon,
+            );
+          };
+          sync();
+          const unsubscribe = subscribePanelPosition(sync);
+          return () => {
+            unsubscribe();
+            if (dispose) dispose();
+          };
+        });
       },
     };
   },
