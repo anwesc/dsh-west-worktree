@@ -285,6 +285,10 @@ class WorkspaceFlowTests(unittest.TestCase):
         args = argparse.Namespace(workspace=str(self.ws), slug=slug, force=force, json=True)
         return west_wt.cmd_remove(args)
 
+    def status(self, slug: str | None = None) -> dict:
+        args = argparse.Namespace(workspace=str(self.ws), slug=slug, json=True)
+        return west_wt.cmd_status(args)
+
     def branch_exists(self, branch: str) -> bool:
         proc = git_run(
             self.proj, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", check=False
@@ -374,6 +378,57 @@ class WorkspaceFlowTests(unittest.TestCase):
         marker.write_text(json.dumps({"workspace": str(self.ws)}), encoding="utf-8")
         self.remove("marker")
         self.assertFalse(target.exists())
+
+    def test_status_reports_clean_dirty_and_missing(self):
+        created = self.create("status1")
+        target = Path(created["path"])
+        clean = self.status("status1")["worktrees"][0]
+        self.assertEqual(clean["state"], "ok")
+        self.assertEqual(clean["dirtyRepos"], [])
+        self.assertEqual(clean["reposPresent"], 1)
+
+        (target / "proj" / "a.txt").write_text("changed", encoding="utf-8")
+        dirty = self.status("status1")["worktrees"][0]
+        self.assertEqual(dirty["state"], "dirty")
+        self.assertEqual(dirty["dirtyRepos"], ["proj"])
+
+        missing_result = self.create("missing1")
+        remove_tree(Path(missing_result["path"]))
+        missing = self.status("missing1")["worktrees"][0]
+        self.assertTrue(missing["missing"])
+        self.assertEqual(missing["state"], "missing")
+
+    def test_create_emits_progress_lines(self):
+        args = argparse.Namespace(
+            workspace=str(self.ws),
+            slug="progress",
+            root=None,
+            base="current",
+            jobs=1,
+            no_mirror=True,
+            no_hooks=True,
+            json=True,
+            progress=True,
+        )
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            result = west_wt.cmd_create(args)
+
+        lines = [
+            line for line in err.getvalue().splitlines()
+            if line.startswith(west_wt.PROGRESS_PREFIX)
+        ]
+        payloads = [
+            json.loads(line[len(west_wt.PROGRESS_PREFIX):]) for line in lines
+        ]
+        phases = [item["phase"] for item in payloads]
+        self.assertIn("preparing", phases)
+        self.assertIn("worktrees", phases)
+        self.assertIn("saving", phases)
+        worktree_events = [item for item in payloads if item["phase"] == "worktrees"]
+        self.assertEqual(worktree_events[-1]["done"], 1)
+        self.assertEqual(worktree_events[-1]["total"], 1)
+        self.assertEqual(result["slug"], "progress")
 
     def test_manifest_base_fallback_is_warned(self):
         with mock.patch.object(west_wt, "_manifest_sha", return_value=None):

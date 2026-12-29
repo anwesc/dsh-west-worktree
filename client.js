@@ -17,6 +17,7 @@ window.__ModuleLoader__.load({
 
     const NS = 'west-worktree';
     const API = '/west-worktree/api';
+    const MANAGER_PANEL_ID = 'west-worktree-manager';
     const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
     const RESERVED_SLUG_NAMES = new Set([
       'CON', 'PRN', 'AUX', 'NUL',
@@ -70,6 +71,55 @@ window.__ModuleLoader__.load({
       deleteNotFound: '找不到这个工作树对应的登记记录（可能已经删除）。',
       branchesKeptNotice: '工作树已删除，但这些仓库的 wt/<任务名> 分支未合并、已保留：',
       activeSessionsWarning: '该工作树下有正在运行的会话，删除会被 Host 拒绝；请先停止它们。',
+      phaseStarting: '准备中…',
+      phasePreparing: '正在准备各仓库…',
+      phaseWorktrees: '正在检出工作树：',
+      phaseMirroring: '正在镜像工作区根配置…',
+      phaseHooks: '正在执行 post-create 钩子…',
+      phaseSaving: '正在保存登记…',
+      managerButton: 'West 工作树',
+      managerMenu: '管理 west 工作树…',
+      managerTitle: 'West 工作树管理',
+      managerRefresh: '刷新',
+      managerCreate: '新建工作树',
+      managerSearchPlaceholder: '搜索任务名、分支或路径',
+      managerSource: '源工作区',
+      managerNoSources: '没有发现登记过的 west 工作区。',
+      managerNoWorktrees: '这个源工作区还没有工作树。',
+      managerNoMatch: '没有匹配的工作树。',
+      managerLoadFailed: '加载工作树列表失败。',
+      managerOpen: '打开',
+      managerOpenFailed: '打开工作树失败：',
+      managerOpenDir: '打开目录',
+      managerOpenDirFailed: '打开目录失败：',
+      managerCopy: '复制路径',
+      managerCopied: '路径已复制。',
+      managerCopyFailed: '复制路径失败，请手动复制。',
+      managerDelete: '删除',
+      managerMissing: '目录丢失',
+      managerIncomplete: '仓库缺失',
+      managerDirty: '有改动',
+      managerRunning: '运行中',
+      managerOk: '正常',
+      managerRepos: '仓库',
+      managerDirtyRepos: '改动',
+      managerActive: '运行中',
+      managerCreated: '创建于',
+      managerCleanup: '清理失效登记',
+      managerCleanupConfirm: '将清理目录已丢失的登记记录（不会删除任何现有目录）。继续？',
+      managerCleanupCancel: '取消',
+      managerCleanupConfirmButton: '确认清理',
+      managerCleanupDone: '已清理失效登记：',
+      managerCleanupFailed: '清理失败：',
+      managerCleanupNone: '没有需要清理的失效登记。',
+      managerBranchesKept: '分支保留：',
+      managerSummaryTotal: '总数',
+      managerSummaryActive: '运行中',
+      managerSummaryDirty: '有改动',
+      managerSummaryMissing: '缺失',
+      managerLoading: '正在加载…',
+      managerWorking: '正在处理…',
+      managerClose: '关闭',
     };
 
     const en = {
@@ -113,6 +163,55 @@ window.__ModuleLoader__.load({
       deleteNotFound: 'No worktree registry entry matches this workspace (it may already have been removed).',
       branchesKeptNotice: 'The worktree was removed, but these unmerged wt/<task> branches were kept: ',
       activeSessionsWarning: 'Sessions are running in this worktree; removal will be refused until they stop.',
+      phaseStarting: 'Preparing…',
+      phasePreparing: 'Preparing repositories…',
+      phaseWorktrees: 'Checking out worktrees:',
+      phaseMirroring: 'Mirroring workspace-root configuration…',
+      phaseHooks: 'Running post-create hooks…',
+      phaseSaving: 'Saving the registry…',
+      managerButton: 'West worktrees',
+      managerMenu: 'Manage west worktrees…',
+      managerTitle: 'West worktree manager',
+      managerRefresh: 'Refresh',
+      managerCreate: 'New worktree',
+      managerSearchPlaceholder: 'Search task, branch or path',
+      managerSource: 'Source workspace',
+      managerNoSources: 'No registered west workspace found.',
+      managerNoWorktrees: 'This source workspace has no worktrees yet.',
+      managerNoMatch: 'No matching worktrees.',
+      managerLoadFailed: 'Could not load worktrees.',
+      managerOpen: 'Open',
+      managerOpenFailed: 'Could not open the worktree: ',
+      managerOpenDir: 'Open folder',
+      managerOpenDirFailed: 'Could not open the folder: ',
+      managerCopy: 'Copy path',
+      managerCopied: 'Path copied.',
+      managerCopyFailed: 'Could not copy the path.',
+      managerDelete: 'Remove',
+      managerMissing: 'Missing directory',
+      managerIncomplete: 'Repositories missing',
+      managerDirty: 'Changes',
+      managerRunning: 'Running',
+      managerOk: 'OK',
+      managerRepos: 'Repos',
+      managerDirtyRepos: 'Dirty',
+      managerActive: 'Running',
+      managerCreated: 'Created',
+      managerCleanup: 'Clean stale entries',
+      managerCleanupConfirm: 'Remove registry entries whose directory is gone (no existing directory is deleted). Continue?',
+      managerCleanupCancel: 'Cancel',
+      managerCleanupConfirmButton: 'Clean up',
+      managerCleanupDone: 'Removed stale entries:',
+      managerCleanupFailed: 'Cleanup failed:',
+      managerCleanupNone: 'No stale entries to clean up.',
+      managerBranchesKept: 'Branches kept:',
+      managerSummaryTotal: 'Total',
+      managerSummaryActive: 'Running',
+      managerSummaryDirty: 'Dirty',
+      managerSummaryMissing: 'Missing',
+      managerLoading: 'Loading…',
+      managerWorking: 'Working…',
+      managerClose: 'Close',
     };
 
     const CSS = [
@@ -129,6 +228,31 @@ window.__ModuleLoader__.load({
       '.dsh-wwt-notice{margin:10px 0 0;padding:8px 10px;border:.5px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-base);font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary);word-break:break-word}',
       '.dsh-wwt-notice-item{margin:0 0 4px;white-space:pre-wrap}',
       '.dsh-wwt-notice-item:last-child{margin-bottom:0}',
+      '.dsh-wwt-page{box-sizing:border-box;width:100%;height:100%;overflow:auto;padding:24px 24px 40px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px}',
+      '.dsh-wwt-page-inner{max-width:960px;margin:0 auto}',
+      '.dsh-wwt-progress-track{height:4px;margin:6px 0 0;border-radius:999px;background:var(--dsw-alias-bg-base);overflow:hidden}',
+      '.dsh-wwt-progress-fill{height:100%;background:var(--dsw-alias-brand-primary);transition:width .2s ease}',
+      '.dsh-wwt-manager{width:min(860px,100%)}',
+      '.dsh-wwt-manager-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}',
+      '.dsh-wwt-manager-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}',
+      '.dsh-wwt-manager-toolbar .dsh-wwt-input{width:auto;min-width:150px;height:32px;flex:1 1 180px}',
+      '.dsh-wwt-manager-toolbar select.dsh-wwt-input{flex:0 1 220px}',
+      '.dsh-wwt-manager-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}',
+      '.dsh-wwt-stat{padding:8px 10px;border:.5px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base)}',
+      '.dsh-wwt-stat b{display:block;font-size:16px;line-height:22px}',
+      '.dsh-wwt-stat span{font-size:11px;color:var(--dsw-alias-label-secondary)}',
+      '.dsh-wwt-manager-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}',
+      '.dsh-wwt-manager-row{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:10px;border:.5px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base)}',
+      '.dsh-wwt-manager-row-main{min-width:0;flex:1}',
+      '.dsh-wwt-manager-row-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px}',
+      '.dsh-wwt-manager-path{margin-top:4px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);word-break:break-all}',
+      '.dsh-wwt-manager-meta{margin-top:4px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary)}',
+      '.dsh-wwt-manager-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;flex:0 0 auto}',
+      '.dsh-wwt-chip{display:inline-block;padding:1px 6px;border-radius:999px;font-size:11px;line-height:16px;border:.5px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}',
+      '.dsh-wwt-chip-warn{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}',
+      '.dsh-wwt-chip-info{color:var(--dsw-alias-label-primary)}',
+      '.dsh-wwt-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:10000;padding:6px 12px;border-radius:999px;background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-base));border:.5px solid var(--dsw-alias-border-l2);box-shadow:0 4px 16px rgba(0,0,0,.2);font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary);pointer-events:none;white-space:nowrap}',
+      '@media(max-width:560px){.dsh-wwt-manager-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.dsh-wwt-manager-row{flex-direction:column}.dsh-wwt-manager-actions{justify-content:flex-start}}',
       '.dsh-wwt-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}',
       '.dsh-wwt-btn{height:32px;padding:0 14px;border:.5px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;cursor:pointer}',
       '.dsh-wwt-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}',
@@ -160,6 +284,7 @@ window.__ModuleLoader__.load({
     }
     function closeDialog() {
       setDialog({ open: false, sourcePath: '', opener: null });
+      bumpManager();
     }
     function useDialogState() {
       return useSyncExternalStore(subscribe, () => dialogState, () => dialogState);
@@ -184,9 +309,62 @@ window.__ModuleLoader__.load({
     }
     function closeDeleteDialog() {
       setDeleteState({ open: false, workspaceId: null, path: '' });
+      bumpManager();
     }
     function useDeleteState() {
       return useSyncExternalStore(subscribeDelete, () => deleteState, () => deleteState);
+    }
+
+    // Shared state for the management page opened from the sidebar panel list and workspace menu.
+    const MANAGER_SOURCE_KEY = 'dsh-west-worktree-manager-source';
+    function readManagerSource() {
+      try {
+        return localStorage.getItem(MANAGER_SOURCE_KEY) || '';
+      } catch {
+        return '';
+      }
+    }
+    let managerState = {
+      sourcePath: '',
+      selectedSource: readManagerSource(),
+      pendingSelect: false,
+      tick: 0,
+    };
+    const managerListeners = new Set();
+    function emitManager() {
+      for (const listener of managerListeners) listener();
+    }
+    function subscribeManager(listener) {
+      managerListeners.add(listener);
+      return () => managerListeners.delete(listener);
+    }
+    function setManagerState(patch) {
+      managerState = { ...managerState, ...patch };
+      emitManager();
+    }
+    function openManager(sourcePath) {
+      const path = sourcePath || '';
+      setManagerState({
+        sourcePath: path,
+        pendingSelect: path !== '',
+        tick: managerState.tick + 1,
+      });
+    }
+    function setManagerSource(value) {
+      const source = value || '';
+      try {
+        if (source) localStorage.setItem(MANAGER_SOURCE_KEY, source);
+        else localStorage.removeItem(MANAGER_SOURCE_KEY);
+      } catch {
+        /* ignore */
+      }
+      setManagerState({ selectedSource: source, pendingSelect: false });
+    }
+    function bumpManager() {
+      setManagerState({ tick: managerState.tick + 1 });
+    }
+    function useManagerState() {
+      return useSyncExternalStore(subscribeManager, () => managerState, () => managerState);
     }
 
     // Cache of workspace paths that lie inside a west workspace (normalized, '\' separated).
@@ -261,6 +439,7 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('');
       const [notices, setNotices] = useState([]);
       const [created, setCreated] = useState(false);
+      const [progress, setProgress] = useState({ phase: '', done: 0, total: 0, current: '' });
       const [busy, setBusy] = useState(false);
       const [info, setInfo] = useState({ ready: false });
       const [elapsed, setElapsed] = useState(0);
@@ -276,6 +455,7 @@ window.__ModuleLoader__.load({
         setError('');
         setNotices([]);
         setCreated(false);
+        setProgress({ phase: '', done: 0, total: 0, current: '' });
         setBusy(false);
         setElapsed(0);
         setInfo({ ready: false });
@@ -378,6 +558,7 @@ window.__ModuleLoader__.load({
         }
         setBusy(true);
         setError('');
+        setProgress({ phase: 'starting', done: 0, total: 0, current: '' });
         setTimeout(() => {
           try {
             if (dialogRef.current) dialogRef.current.focus();
@@ -389,7 +570,7 @@ window.__ModuleLoader__.load({
           const response = await fetch(API, {
             method: 'POST',
             headers: { 'content-type': 'application/json', accept: 'application/json' },
-            body: JSON.stringify({ action: 'create', slug: name, base, workspace: state.sourcePath }),
+            body: JSON.stringify({ action: 'create', slug: name, base, workspace: state.sourcePath, async: true }),
           });
           let data = null;
           try {
@@ -401,6 +582,36 @@ window.__ModuleLoader__.load({
             setBusy(false);
             setError((data && data.error) || t('createFailed') + ' (HTTP ' + response.status + ')');
             return;
+          }
+          const jobId = data.jobId;
+          if (jobId) {
+            for (;;) {
+              await new Promise((resolveWait) => setTimeout(resolveWait, 350));
+              let jobPayload = null;
+              try {
+                const jobResponse = await fetch(API + '?job=' + encodeURIComponent(jobId), {
+                  headers: { accept: 'application/json' },
+                });
+                jobPayload = await jobResponse.json();
+              } catch {
+                jobPayload = null;
+              }
+              if (!jobPayload || !jobPayload.ok || !jobPayload.job) {
+                setBusy(false);
+                setError((jobPayload && jobPayload.error) || t('createFailed'));
+                return;
+              }
+              const job = jobPayload.job;
+              if (job.progress) setProgress(job.progress);
+              if (job.status === 'running') continue;
+              if (job.status === 'done' && job.result) {
+                data = job.result;
+                break;
+              }
+              setBusy(false);
+              setError(job.error || t('createFailed'));
+              return;
+            }
           }
           const warnings = Array.isArray(data.warnings)
             ? data.warnings.filter((item) => typeof item === 'string' && item.trim() !== '')
@@ -435,6 +646,23 @@ window.__ModuleLoader__.load({
         } catch (err) {
           setBusy(false);
           setError(String((err && err.message) || err));
+        }
+      }
+
+      function progressLabel(value) {
+        const p = value || {};
+        switch (p.phase) {
+          case 'starting': return t('phaseStarting');
+          case 'preparing': return t('phasePreparing');
+          case 'worktrees': {
+            let text = t('phaseWorktrees') + ' ' + (p.done || 0) + '/' + (p.total || 0);
+            if (p.current) text += ' (' + p.current + ')';
+            return text;
+          }
+          case 'mirroring': return t('phaseMirroring');
+          case 'hooks': return t('phaseHooks');
+          case 'saving': return t('phaseSaving');
+          default: return t('working');
         }
       }
 
@@ -502,7 +730,25 @@ window.__ModuleLoader__.load({
             notWest ? h('p', { className: 'dsh-wwt-error', role: 'alert' }, t('notWest')) : null,
             noticeBlock,
             error ? h('p', { id: 'dsh-wwt-error', className: 'dsh-wwt-error', role: 'alert' }, error) : null,
-            busy ? h('p', { className: 'dsh-wwt-hint', role: 'status' }, t('working') + '  ' + elapsed + 's') : null,
+            busy
+              ? h(
+                  'div',
+                  { className: 'dsh-wwt-progress', role: 'status' },
+                  h('p', { className: 'dsh-wwt-hint' }, progressLabel(progress) + '  ' + elapsed + 's'),
+                  progress && progress.phase === 'worktrees' && progress.total > 0
+                    ? h(
+                        'div',
+                        { className: 'dsh-wwt-progress-track' },
+                        h('div', {
+                          className: 'dsh-wwt-progress-fill',
+                          style: {
+                            width: Math.min(100, Math.round(((progress.done || 0) / progress.total) * 100)) + '%',
+                          },
+                        }),
+                      )
+                    : null,
+                )
+              : null,
             h(
               'div',
               { className: 'dsh-wwt-actions' },
@@ -531,7 +777,6 @@ window.__ModuleLoader__.load({
       return h(
         React.Fragment,
         null,
-        h('style', { key: 'style' }, CSS),
         h(
           'div',
           {
@@ -693,10 +938,12 @@ window.__ModuleLoader__.load({
             return;
           }
           let workspaceError = null;
-          try {
-            await removeWorkspace(state.workspaceId);
-          } catch (exc) {
-            workspaceError = String((exc && exc.message) || exc);
+          if (state.workspaceId) {
+            try {
+              await removeWorkspace(state.workspaceId);
+            } catch (exc) {
+              workspaceError = String((exc && exc.message) || exc);
+            }
           }
           setBusy(false);
           if (workspaceError !== null) {
@@ -722,7 +969,6 @@ window.__ModuleLoader__.load({
       return h(
         React.Fragment,
         null,
-        h('style', { key: 'style' }, CSS),
         h(
           'div',
           {
@@ -811,18 +1057,538 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function GridIcon({ size = 16 } = {}) {
+      return h(
+        'svg',
+        { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
+        h('path', {
+          d: 'M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z',
+          stroke: 'currentColor',
+          strokeWidth: '1.2',
+          strokeLinejoin: 'round',
+        }),
+      );
+    }
+
+    function ManagerPage({ t, openWorkspace, workspaceIdForPath, openCreate, removeWorkspace, returnToConversation }) {
+      const state = useManagerState();
+      const [sources, setSources] = useState([]);
+      const [query, setQuery] = useState('');
+      const [loading, setLoading] = useState(false);
+      const [error, setError] = useState('');
+      const [notice, setNotice] = useState('');
+      const [busy, setBusy] = useState('');
+      const [confirmCleanup, setConfirmCleanup] = useState(false);
+      const [refreshKey, setRefreshKey] = useState(0);
+      const [copyToast, setCopyToast] = useState('');
+      const copyTimer = useRef(null);
+
+      useEffect(() => () => {
+        if (copyTimer.current) clearTimeout(copyTimer.current);
+      }, []);
+
+      useEffect(() => {
+        setQuery('');
+        setError('');
+        setNotice('');
+        setBusy('');
+        setConfirmCleanup(false);
+        setCopyToast('');
+      }, [state.sourcePath]);
+
+      useEffect(() => {
+        let alive = true;
+        const load = async () => {
+          setLoading(true);
+          try {
+            const response = await fetch(
+              API + '?overview=1' + (state.sourcePath ? '&path=' + encodeURIComponent(state.sourcePath) : ''),
+              { headers: { accept: 'application/json' } },
+            );
+            const payload = await response.json();
+            if (!alive) return;
+            if (!payload || !payload.ok) {
+              setError((payload && payload.error) || t('managerLoadFailed'));
+              return;
+            }
+            const nextSources = Array.isArray(payload.sources) ? payload.sources : [];
+            setSources(nextSources);
+            const hasSource = (path) => nextSources.some(
+              (source) => normalizePath(source.workspace) === normalizePath(path),
+            );
+            let chosen = '';
+            if (managerState.pendingSelect && payload.selected) chosen = payload.selected;
+            else if (managerState.selectedSource && hasSource(managerState.selectedSource)) {
+              chosen = managerState.selectedSource;
+            } else {
+              chosen = payload.selected || (nextSources[0] && nextSources[0].workspace) || '';
+            }
+            if (chosen !== managerState.selectedSource || managerState.pendingSelect) {
+              setManagerSource(chosen);
+            }
+          } catch {
+            if (alive) setError(t('managerLoadFailed'));
+          } finally {
+            if (alive) setLoading(false);
+          }
+        };
+        void load();
+        const timer = setInterval(() => {
+          if (document.visibilityState !== 'hidden') void load();
+        }, 15000);
+        return () => {
+          alive = false;
+          clearInterval(timer);
+        };
+      }, [state.sourcePath, state.tick, refreshKey]);
+
+      const currentSource = sources.find(
+        (source) => normalizePath(source.workspace) === normalizePath(state.selectedSource),
+      ) || sources[0] || null;
+      const worktrees = currentSource && Array.isArray(currentSource.worktrees) ? currentSource.worktrees : [];
+      const filtered = worktrees.filter((wt) => {
+        const text = query.trim().toLowerCase();
+        if (!text) return true;
+        return [wt.slug, wt.branch, wt.path].some(
+          (value) => typeof value === 'string' && value.toLowerCase().includes(text),
+        );
+      });
+      const summary = {
+        total: worktrees.length,
+        active: worktrees.reduce((sum, wt) => sum + (Number(wt.activeSessions) || 0), 0),
+        dirty: worktrees.filter((wt) => Array.isArray(wt.dirtyRepos) && wt.dirtyRepos.length > 0).length,
+        missing: worktrees.filter((wt) => wt.missing).length,
+      };
+      const missingWorktrees = worktrees.filter((wt) => wt.missing);
+
+      async function refresh() {
+        setError('');
+        setRefreshKey((value) => value + 1);
+      }
+
+      async function openItem(wt) {
+        if (busy) return;
+        setBusy('open:' + wt.slug);
+        setError('');
+        try {
+          await openWorkspace(wt.path);
+          returnToConversation();
+        } catch (err) {
+          setBusy('');
+          setError(t('managerOpenFailed') + String((err && err.message) || err));
+        }
+      }
+
+      async function copyPath(path) {
+        try {
+          await navigator.clipboard.writeText(path);
+          setCopyToast(t('managerCopied'));
+          if (copyTimer.current) clearTimeout(copyTimer.current);
+          copyTimer.current = setTimeout(() => setCopyToast(''), 1800);
+          setError('');
+        } catch {
+          setError(t('managerCopyFailed'));
+        }
+      }
+
+      async function openDirectory(wt) {
+        if (busy || !currentSource) return;
+        setBusy('dir:' + wt.slug);
+        setError('');
+        try {
+          const response = await fetch(API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', accept: 'application/json' },
+            body: JSON.stringify({
+              action: 'open-directory',
+              slug: wt.slug,
+              workspace: currentSource.workspace,
+            }),
+          });
+          const payload = await response.json().catch(() => null);
+          if (!payload || !payload.ok) {
+            throw new Error((payload && payload.error) || ('HTTP ' + response.status));
+          }
+        } catch (err) {
+          setError(t('managerOpenDirFailed') + String((err && err.message) || err));
+        } finally {
+          setBusy('');
+        }
+      }
+
+      function deleteItem(wt) {
+        if (busy) return;
+        openDeleteDialog(workspaceIdForPath(wt.path), wt.path);
+      }
+
+      async function cleanupMissing() {
+        if (!currentSource || busy) return;
+        if (missingWorktrees.length === 0) {
+          setNotice(t('managerCleanupNone'));
+          setConfirmCleanup(false);
+          return;
+        }
+        setBusy('cleanup');
+        setError('');
+        setNotice('');
+        const cleaned = [];
+        const failed = [];
+        const kept = [];
+        for (const wt of missingWorktrees) {
+          try {
+            const response = await fetch(API, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', accept: 'application/json' },
+              body: JSON.stringify({
+                action: 'remove',
+                slug: wt.slug,
+                workspace: currentSource.workspace,
+                force: false,
+              }),
+            });
+            const payload = await response.json().catch(() => null);
+            if (payload && payload.ok) {
+              cleaned.push(wt.slug);
+              if (Array.isArray(payload.branchesKept) && payload.branchesKept.length > 0) {
+                kept.push(...payload.branchesKept);
+              }
+              const workspaceId = workspaceIdForPath(wt.path);
+              if (workspaceId) {
+                try {
+                  await removeWorkspace(workspaceId);
+                } catch {
+                  /* the missing directory is already gone; ignore sidebar cleanup errors */
+                }
+              }
+            } else {
+              failed.push(wt.slug + ': ' + ((payload && payload.error) || ('HTTP ' + response.status)));
+            }
+          } catch (err) {
+            failed.push(wt.slug + ': ' + String((err && err.message) || err));
+          }
+        }
+        setBusy('');
+        setConfirmCleanup(false);
+        if (failed.length > 0) {
+          setError(t('managerCleanupFailed') + '\n' + failed.join('\n'));
+        }
+        if (cleaned.length > 0) {
+          setNotice(
+            t('managerCleanupDone') + ' ' + cleaned.join(', ')
+            + (kept.length > 0 ? '\n' + t('managerBranchesKept') + ' ' + kept.join(', ') : ''),
+          );
+        }
+        setRefreshKey((value) => value + 1);
+      }
+
+      return h(
+        'div',
+        { className: 'dsh-wwt-page' },
+        h(
+          'div',
+          { className: 'dsh-wwt-page-inner' },
+          h(
+            'div',
+            {
+              className: 'dsh-wwt-manager-head',
+            },
+            h('h2', { id: 'dsh-wwt-manager-title', className: 'dsh-wwt-title', style: { margin: 0 } }, t('managerTitle')),
+          ),
+          currentSource
+              ? h(
+                  React.Fragment,
+                  null,
+                  h(
+                    'div',
+                    { className: 'dsh-wwt-manager-toolbar' },
+                    sources.length > 0
+                      ? h(
+                          'select',
+                          {
+                            className: 'dsh-wwt-input',
+                            value: currentSource.workspace,
+                            'aria-label': t('managerSource'),
+                            onChange: (event) => setManagerSource(event.target.value),
+                          },
+                          sources.map((source) => h(
+                            'option',
+                            { key: source.workspace, value: source.workspace },
+                            source.title + ' — ' + source.workspace,
+                          )),
+                        )
+                      : null,
+                    h('input', {
+                      className: 'dsh-wwt-input',
+                      type: 'search',
+                      value: query,
+                      placeholder: t('managerSearchPlaceholder'),
+                      'aria-label': t('managerSearchPlaceholder'),
+                      onChange: (event) => setQuery(event.target.value),
+                    }),
+                    h(
+                      'button',
+                      { type: 'button', className: 'dsh-wwt-btn', disabled: loading || !!busy, onClick: () => void refresh() },
+                      t('managerRefresh'),
+                    ),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dsh-wwt-btn dsh-wwt-primary',
+                        disabled: !!busy,
+                        onClick: () => openCreate(currentSource.workspace),
+                      },
+                      t('managerCreate'),
+                    ),
+                  ),
+                  h(
+                    'div',
+                    { className: 'dsh-wwt-manager-summary' },
+                    h('div', { className: 'dsh-wwt-stat' }, h('b', null, String(summary.total)), h('span', null, t('managerSummaryTotal'))),
+                    h('div', { className: 'dsh-wwt-stat' }, h('b', null, String(summary.active)), h('span', null, t('managerSummaryActive'))),
+                    h('div', { className: 'dsh-wwt-stat' }, h('b', null, String(summary.dirty)), h('span', null, t('managerSummaryDirty'))),
+                    h('div', { className: 'dsh-wwt-stat' }, h('b', null, String(summary.missing)), h('span', null, t('managerSummaryMissing'))),
+                  ),
+                  missingWorktrees.length > 0
+                    ? confirmCleanup
+                      ? h(
+                          'div',
+                          { className: 'dsh-wwt-notice', role: 'status' },
+                          h('p', { className: 'dsh-wwt-notice-item' }, t('managerCleanupConfirm')),
+                          h(
+                            'div',
+                            { className: 'dsh-wwt-actions', style: { marginTop: 8 } },
+                            h(
+                              'button',
+                              { type: 'button', className: 'dsh-wwt-btn', disabled: !!busy, onClick: () => setConfirmCleanup(false) },
+                              t('managerCleanupCancel'),
+                            ),
+                            h(
+                              'button',
+                              {
+                                type: 'button',
+                                className: 'dsh-wwt-btn dsh-wwt-danger',
+                                disabled: !!busy,
+                                onClick: () => void cleanupMissing(),
+                              },
+                              t('managerCleanupConfirmButton'),
+                            ),
+                          ),
+                        )
+                      : h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'dsh-wwt-btn',
+                            disabled: !!busy,
+                            onClick: () => setConfirmCleanup(true),
+                          },
+                          t('managerCleanup') + ' (' + missingWorktrees.length + ')',
+                        )
+                    : null,
+                  loading && sources.length === 0
+                    ? h('p', { className: 'dsh-wwt-hint', role: 'status' }, t('managerLoading'))
+                    : null,
+                  busy ? h('p', { className: 'dsh-wwt-hint', role: 'status' }, t('managerWorking')) : null,
+                  notice ? h('p', { className: 'dsh-wwt-hint', role: 'status' }, notice) : null,
+                  error ? h('p', { className: 'dsh-wwt-error', role: 'alert' }, error) : null,
+                  filtered.length === 0
+                    ? h(
+                        'p',
+                        { className: 'dsh-wwt-hint' },
+                        worktrees.length === 0 ? t('managerNoWorktrees') : t('managerNoMatch'),
+                      )
+                    : h(
+                        'div',
+                        { className: 'dsh-wwt-manager-list' },
+                        filtered.map((wt) => {
+                          const dirtyCount = Array.isArray(wt.dirtyRepos) ? wt.dirtyRepos.length : 0;
+                          const active = Number(wt.activeSessions) || 0;
+                          const badges = [];
+                          if (wt.missing) {
+                            badges.push(['warn', t('managerMissing')]);
+                          } else {
+                            if (wt.repos > 0 && wt.reposPresent < wt.repos) {
+                              badges.push(['warn', t('managerIncomplete')]);
+                            }
+                            if (dirtyCount > 0) badges.push(['warn', t('managerDirty')]);
+                            if (active > 0) badges.push(['info', t('managerRunning')]);
+                            if (badges.length === 0) badges.push(['ok', t('managerOk')]);
+                          }
+                          return h(
+                            'div',
+                            { key: wt.slug, className: 'dsh-wwt-manager-row' },
+                            h(
+                              'div',
+                              { className: 'dsh-wwt-manager-row-main' },
+                              h(
+                                'div',
+                                { className: 'dsh-wwt-manager-row-title' },
+                                h('strong', null, wt.slug),
+                                wt.branch ? h('span', { className: 'dsh-wwt-chip' }, wt.branch) : null,
+                                badges.map((badge, index) => h(
+                                  'span',
+                                  { key: index, className: 'dsh-wwt-chip dsh-wwt-chip-' + badge[0] },
+                                  badge[1],
+                                )),
+                              ),
+                              h('div', { className: 'dsh-wwt-manager-path' }, wt.path || ''),
+                              h(
+                                'div',
+                                { className: 'dsh-wwt-manager-meta' },
+                                t('managerRepos') + ' ' + (wt.reposPresent || 0) + '/' + (wt.repos || 0)
+                                + ' · ' + t('managerDirtyRepos') + ' ' + dirtyCount
+                                + ' · ' + t('managerActive') + ' ' + active
+                                + (wt.createdAt ? ' · ' + t('managerCreated') + ' ' + new Date(wt.createdAt).toLocaleString() : ''),
+                              ),
+                            ),
+                            h(
+                              'div',
+                              { className: 'dsh-wwt-manager-actions' },
+                              h(
+                                'button',
+                                {
+                                  type: 'button',
+                                  className: 'dsh-wwt-btn',
+                                  disabled: !!busy || wt.missing,
+                                  onClick: () => void openItem(wt),
+                                },
+                                t('managerOpen'),
+                              ),
+                              h(
+                                'button',
+                                {
+                                  type: 'button',
+                                  className: 'dsh-wwt-btn',
+                                  disabled: !!busy || wt.missing,
+                                  onClick: () => void openDirectory(wt),
+                                },
+                                t('managerOpenDir'),
+                              ),
+                              h(
+                                'button',
+                                {
+                                  type: 'button',
+                                  className: 'dsh-wwt-btn',
+                                  disabled: !!busy,
+                                  onClick: () => void copyPath(wt.path),
+                                },
+                                t('managerCopy'),
+                              ),
+                              h(
+                                'button',
+                                {
+                                  type: 'button',
+                                  className: 'dsh-wwt-btn dsh-wwt-danger',
+                                  disabled: !!busy || wt.missing,
+                                  onClick: () => deleteItem(wt),
+                                },
+                                t('managerDelete'),
+                              ),
+                            ),
+                          );
+                        }),
+                      ),
+                )
+              : h(
+                  React.Fragment,
+                  null,
+                  loading
+                    ? h('p', { className: 'dsh-wwt-hint', role: 'status' }, t('managerLoading'))
+                    : h('p', { className: 'dsh-wwt-hint' }, t('managerNoSources')),
+                  notice ? h('p', { className: 'dsh-wwt-hint', role: 'status' }, notice) : null,
+                  error ? h('p', { className: 'dsh-wwt-error', role: 'alert' }, error) : null,
+                ),
+        ),
+        copyToast ? h('div', { className: 'dsh-wwt-toast', role: 'status' }, copyToast) : null,
+      );
+    }
+
     return {
       name: NS,
-      inject: ['slots', 'locale', 'workspaces', 'uiWorkspace', 'contextMenus'],
+      inject: ['slots', 'locale', 'workspaces', 'uiWorkspace', 'contextMenus', 'layout', 'sessions'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), `${NS}: dictionaries`);
         const t = ctx.locale.bind(NS);
+
+        ctx.effect(() => {
+          const selector = 'style[data-plugin-css="dsh-west-worktree"]';
+          let style = document.querySelector(selector);
+          if (!style) {
+            style = document.createElement('style');
+            style.dataset.pluginCss = 'dsh-west-worktree';
+            document.head.appendChild(style);
+          }
+          style.textContent = CSS;
+          return () => {
+            style.remove();
+          };
+        }, `${NS}: styles`);
+
+        const findWorkspaceByPath = (path) => {
+          try {
+            const items = ctx.workspaces.list.getSnapshot().items || [];
+            return items.find((item) => normalizePath(item.path) === normalizePath(path)) || null;
+          } catch {
+            return null;
+          }
+        };
+        const openWorkspacePath = async (path) => {
+          const existing = findWorkspaceByPath(path);
+          const workspace = existing || await ctx.workspaces.create({ path });
+          try {
+            const workspaces = ctx.workspaces.list.getSnapshot();
+            const archived = Array.isArray(workspaces.archivedSessionIds) ? workspaces.archivedSessionIds : [];
+            const sessions = ctx.sessions && ctx.sessions.list ? ctx.sessions.list.getSnapshot() : null;
+            const byId = sessions && sessions.byId ? sessions.byId : {};
+            const candidates = (Array.isArray(workspace.sessionIds) ? workspace.sessionIds : [])
+              .filter((id) => !archived.includes(id))
+              .map((id) => byId[id])
+              .filter((session) => session && session.origin !== 'subagent')
+              .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+            const preferred = candidates.find((session) => !session.blank)
+              || candidates.find((session) => session.blank);
+            if (preferred) {
+              ctx.uiWorkspace.openSession(preferred.id);
+              return;
+            }
+          } catch {
+            /* fall back to the normal workspace open */
+          }
+          await ctx.uiWorkspace.openWorkspace(workspace.workspaceId);
+        };
+        const openCreatedWorkspace = async (path) => {
+          await openWorkspacePath(path);
+          return true;
+        };
+        const workspaceIdForPath = (path) => {
+          const found = findWorkspaceByPath(path);
+          return found ? found.workspaceId : null;
+        };
+        const showManager = (sourcePath) => {
+          openManager(sourcePath);
+          try {
+            ctx.layout.selectPanel(MANAGER_PANEL_ID);
+          } catch {
+            /* ignore */
+          }
+        };
+        const returnToConversation = () => {
+          try {
+            ctx.layout.selectPanel(null);
+          } catch {
+            /* ignore */
+          }
+        };
 
         ctx.slots.inject('contextMenu.icon', () =>
           ctx.slots.register({ name: 'contextMenu.icon', key: 'west-worktree' }, BranchIcon),
         );
         ctx.slots.inject('contextMenu.icon', () =>
           ctx.slots.register({ name: 'contextMenu.icon', key: 'west-worktree-delete' }, TrashIcon),
+        );
+        ctx.slots.inject('contextMenu.icon', () =>
+          ctx.slots.register({ name: 'contextMenu.icon', key: 'west-worktree-manage' }, GridIcon),
         );
 
         // Keep the west-workspace cache fresh: at mount, when the workspace list changes, and slowly in the background.
@@ -859,17 +1625,35 @@ window.__ModuleLoader__.load({
                     icon: { key: 'west-worktree' },
                     separatorBefore: true,
                     run: () => {
-                      openDialog(target.path, async (path) => {
-                        const workspace = await ctx.workspaces.create({ path });
-                        await ctx.uiWorkspace.openWorkspace(workspace.workspaceId);
-                        return true;
-                      });
+                      openDialog(target.path, openCreatedWorkspace);
                     },
                   },
                 ];
               },
             }),
           'west-worktree: workspace menu entry',
+        );
+
+        ctx.effect(
+          () =>
+            ctx.contextMenus.register({
+              id: 'west-worktree.manage',
+              target: 'workspace',
+              order: 190,
+              resolve: (target) => {
+                if (!target || !isWestPath(target.path)) return [];
+                return [
+                  {
+                    id: 'manage',
+                    label: t('managerMenu'),
+                    icon: { key: 'west-worktree-manage' },
+                    separatorBefore: true,
+                    run: () => showManager(target.path),
+                  },
+                ];
+              },
+            }),
+          'west-worktree: manager menu entry',
         );
 
         ctx.effect(
@@ -907,6 +1691,31 @@ window.__ModuleLoader__.load({
           ctx.slots.register(
             { name: 'shell.overlay', id: 'dsh-west-worktree-delete-dialog', order: 510 },
             () => h(DeleteHost, { t, removeWorkspace: (workspaceId) => ctx.workspaces.delete(workspaceId) }),
+          ),
+        );
+        ctx.slots.inject('main', () =>
+          ctx.slots.register(
+            { name: 'main', key: MANAGER_PANEL_ID, locale: NS },
+            () => h(ManagerPage, {
+              t,
+              openWorkspace: openWorkspacePath,
+              workspaceIdForPath,
+              removeWorkspace: (workspaceId) => ctx.workspaces.delete(workspaceId),
+              openCreate: (sourcePath) => openDialog(sourcePath, openCreatedWorkspace),
+              returnToConversation,
+            }),
+          ),
+        );
+        ctx.slots.inject('sidebar.panellist', () =>
+          ctx.slots.register(
+            {
+              name: 'sidebar.panellist',
+              id: MANAGER_PANEL_ID,
+              order: 5,
+              locale: NS,
+              label: () => t('managerButton'),
+            },
+            GridIcon,
           ),
         );
       },

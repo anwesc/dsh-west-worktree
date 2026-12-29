@@ -9,7 +9,8 @@
  * Nothing is configured by hand: the source workspace is detected from the directory
  * that holds `.west/config`, and new worktrees go to `<source>-wt/<slug>` next to it.
  */
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -21,6 +22,7 @@ const CLI = join(SELF, 'cli', 'west_wt.py');
 const API_PATH = '/west-worktree/api';
 const BODY_LIMIT = 16 * 1024;
 const CLI_TIMEOUT_MS = 45 * 60 * 1000;
+const PROGRESS_PREFIX = '##WEST_WT_PROGRESS##';
 
 export const name = 'west-worktree';
 export const inject = ['tools', 'webServer', 'workingDirectory', 'workspaceRegistry', 'agents'];
@@ -202,6 +204,127 @@ export function apply(ctx, rawConfig) {
     });
   }
 
+  const jobs = new Map();
+  function pruneJobs() {
+    const cutoff = Date.now() - 30 * 60 * 1000;
+    for (const [id, job] of jobs) {
+      if (job.finishedAt && job.finishedAt < cutoff) jobs.delete(id);
+    }
+  }
+
+  async function runCliStream(args, { onProgress } = {}) {
+    const python = await findPython();
+    const argv = [CLI, ...args, '--json'];
+    return new Promise((resolvePromise, reject) => {
+      let child;
+      try {
+        child = spawn(python, argv, {
+          windowsHide: true,
+          env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+        });
+      } catch (error) {
+        reject(error);
+        return;
+      }
+      let stdout = '';
+      let stderr = '';
+      let pending = '';
+      let settled = false;
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        try {
+          child.kill();
+        } catch {
+          /* ignore */
+        }
+      }, CLI_TIMEOUT_MS);
+      const handleStderrLine = (line) => {
+        if (!line) return;
+        if (line.startsWith(PROGRESS_PREFIX)) {
+          try {
+            onProgress?.(JSON.parse(line.slice(PROGRESS_PREFIX.length)));
+          } catch {
+            // ignore malformed progress lines
+          }
+        } else {
+          stderr += line + '\n';
+        }
+      };
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk;
+      });
+      child.stderr.on('data', (chunk) => {
+        pending += chunk;
+        for (;;) {
+          const index = pending.indexOf('\n');
+          if (index < 0) break;
+          handleStderrLine(pending.slice(0, index).trimEnd());
+          pending = pending.slice(index + 1);
+        }
+      });
+      const finish = (callback) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        callback();
+      };
+      child.on('error', (error) => {
+        finish(() => reject(error));
+      });
+      child.on('close', (code) => {
+        finish(() => {
+          if (pending) handleStderrLine(pending.trim());
+          try {
+            resolvePromise({ parsed: JSON.parse(stdout.trim()), err: stderr.trim() });
+            return;
+          } catch {
+            // report below
+          }
+          const detail = stderr.trim() || `CLI exited with code ${code}`;
+          reject(new Error((timedOut ? 'operation timed out: ' : '') + detail.slice(0, 4000)));
+        });
+      });
+    });
+  }
+
+  function startCreateJob(cli) {
+    pruneJobs();
+    const id = randomUUID();
+    const job = {
+      id,
+      action: 'create',
+      status: 'running',
+      progress: { phase: 'starting', done: 0, total: 0 },
+      startedAt: Date.now(),
+      finishedAt: null,
+      result: null,
+      error: null,
+    };
+    jobs.set(id, job);
+    runCliStream([...cli, '--progress'], {
+      onProgress: (progress) => {
+        if (progress && typeof progress === 'object') job.progress = progress;
+      },
+    }).then(({ parsed }) => {
+      if (parsed && parsed.ok) {
+        job.status = 'done';
+        job.result = parsed;
+      } else {
+        job.status = 'failed';
+        job.error = (parsed && parsed.error) || 'creation failed';
+      }
+    }, (error) => {
+      job.status = 'failed';
+      job.error = cleanError(error);
+    }).finally(() => {
+      job.finishedAt = Date.now();
+    });
+    return job;
+  }
+
   function cleanError(error) {
     const text = String(error?.message ?? error ?? 'unknown error');
     return text.replace(/^error:\s*/i, '').trim();
@@ -257,6 +380,32 @@ export function apply(ctx, rawConfig) {
     } catch {
       return null;
     }
+  }
+
+  async function openFileManager(target) {
+    const command = process.platform === 'win32'
+      ? 'explorer.exe'
+      : (process.platform === 'darwin' ? 'open' : 'xdg-open');
+    await new Promise((resolvePromise, reject) => {
+      let child;
+      try {
+        child = spawn(command, [target], { detached: true, stdio: 'ignore' });
+      } catch (error) {
+        reject(error);
+        return;
+      }
+      let settled = false;
+      const settle = (callback) => {
+        if (settled) return;
+        settled = true;
+        callback();
+      };
+      child.once('error', (error) => settle(() => reject(error)));
+      child.once('spawn', () => settle(() => {
+        child.unref();
+        resolvePromise();
+      }));
+    });
   }
 
   // ---- agent tool -------------------------------------------------------
@@ -425,6 +574,56 @@ export function apply(ctx, rawConfig) {
     return { paths, worktrees };
   }
 
+  function sourceOwners(extraPath) {
+    const owners = new Map();
+    const add = (dir) => {
+      if (!dir) return;
+      const top = findWestTop(dir);
+      if (!top) return;
+      const owner = registryOwner(top);
+      owners.set(normalizePath(owner), owner);
+    };
+    for (const path of westWorkspacePaths().paths) add(path);
+    add(extraPath);
+    return [...owners.values()];
+  }
+
+  async function sourceOverview(owner) {
+    let parsed;
+    try {
+      ({ parsed } = await runCli(['status', '--workspace', owner], { json: true }));
+    } catch (error) {
+      return {
+        workspace: owner,
+        title: basename(owner),
+        root: defaultRoot(owner),
+        worktrees: [],
+        error: cleanError(error),
+      };
+    }
+    if (!parsed || !parsed.ok) {
+      return {
+        workspace: owner,
+        title: basename(owner),
+        root: defaultRoot(owner),
+        worktrees: [],
+        error: (parsed && parsed.error) || 'status failed',
+      };
+    }
+    const workspace = parsed.workspace || owner;
+    const worktrees = (parsed.worktrees || []).map((wt) => {
+      const counts = sessionCounts(wt.path);
+      return { ...wt, activeSessions: counts.activeSessions, liveSessions: counts.liveSessions };
+    });
+    return {
+      workspace,
+      title: basename(workspace),
+      root: defaultRoot(workspace),
+      worktrees,
+      error: null,
+    };
+  }
+
   /** Detection result for one directory: is it inside a west workspace, and where would worktrees go? */
   function infoFor(dir) {
     const top = findWestTop(dir);
@@ -464,6 +663,25 @@ export function apply(ctx, rawConfig) {
         } catch {
           return sendJson(response, 400, { ok: false, error: 'bad url' });
         }
+        const jobId = url.searchParams.get('job');
+        if (jobId) {
+          pruneJobs();
+          const job = jobs.get(jobId);
+          if (!job) return sendJson(response, 404, { ok: false, error: 'job not found' });
+          return sendJson(response, 200, { ok: true, job });
+        }
+        if (url.searchParams.get('overview')) {
+          const pathParam = url.searchParams.get('path') || '';
+          const owners = sourceOwners(pathParam);
+          const sources = await Promise.all(owners.map(sourceOverview));
+          const top = pathParam ? findWestTop(pathParam) : null;
+          return sendJson(response, 200, {
+            ok: true,
+            selected: top ? registryOwner(top) : null,
+            sources,
+            generatedAt: Date.now(),
+          });
+        }
         const target = url.searchParams.get('path');
         const found = westWorkspacePaths();
         if (target) {
@@ -482,13 +700,33 @@ export function apply(ctx, rawConfig) {
         return sendJson(response, 400, { ok: false, error: 'body must be a JSON object' });
       }
       const action = payload.action;
-      if (action !== 'create' && action !== 'remove' && action !== 'list') {
-        return sendJson(response, 400, { ok: false, error: 'action must be create, list or remove' });
+      if (action !== 'create' && action !== 'remove' && action !== 'list' && action !== 'open-directory') {
+        return sendJson(response, 400, { ok: false, error: 'action must be create, list, remove or open-directory' });
       }
       const dir = typeof payload.workspace === 'string' ? payload.workspace.trim() : '';
       if (!dir) return sendJson(response, 400, { ok: false, error: 'workspace is required' });
       if (action === 'create' && !findWestTop(dir)) {
         return sendJson(response, 400, { ok: false, error: 'this workspace is not a west workspace (no .west/config found)' });
+      }
+      if (action === 'open-directory') {
+        const slug = typeof payload.slug === 'string' ? payload.slug.trim() : '';
+        if (!slug) return sendJson(response, 400, { ok: false, error: 'slug is required' });
+        const target = worktreePathFor(dir, slug);
+        let isDirectory = false;
+        try {
+          isDirectory = !!target && statSync(target).isDirectory();
+        } catch {
+          isDirectory = false;
+        }
+        if (!isDirectory) {
+          return sendJson(response, 404, { ok: false, error: 'worktree directory not found' });
+        }
+        try {
+          await openFileManager(target);
+          return sendJson(response, 200, { ok: true, action: 'open-directory', path: target });
+        } catch (error) {
+          return sendJson(response, 500, { ok: false, error: cleanError(error) });
+        }
       }
       const cli = [];
       if (action === 'create') {
@@ -518,6 +756,10 @@ export function apply(ctx, rawConfig) {
         cli.push('list');
       }
       cli.push('--workspace', dir);
+      if (action === 'create' && payload.async === true) {
+        const job = startCreateJob(cli);
+        return sendJson(response, 200, { ok: true, jobId: job.id });
+      }
       const { parsed } = await runCli(cli, { json: true });
       const status = parsed.ok ? 200 : 400;
       return sendJson(response, status, parsed);

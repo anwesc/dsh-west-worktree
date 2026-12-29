@@ -37,6 +37,7 @@ SOURCE_NAME = "wt-source.json"
 LOCK_STALE_SECONDS = 30 * 60
 HOOK_TIMEOUT_SECONDS = 600
 HOOK_TOTAL_TIMEOUT_SECONDS = 30 * 60
+PROGRESS_PREFIX = "##WEST_WT_PROGRESS##"
 # Workspace-root entries never mirrored into a new worktree. Projects (their own
 # worktrees are created) are excluded separately; `.scratch` is temp per the
 # workspace rules; `.dsh-plugins` is this plugin's own source directory.
@@ -60,6 +61,14 @@ class WtError(Exception):
     def __init__(self, message: str, *, forceable: bool = False):
         super().__init__(message)
         self.forceable = forceable
+
+
+def _progress(args, phase: str, **data) -> None:
+    """Emit one machine-readable progress line when --progress is active."""
+    if not getattr(args, "progress", False):
+        return
+    payload = {"phase": phase, **data}
+    print(PROGRESS_PREFIX + json.dumps(payload, ensure_ascii=False), file=sys.stderr, flush=True)
 
 
 def _run(cmd: list[str], cwd: Path | None = None, timeout: float | None = None) -> str:
@@ -368,6 +377,7 @@ def cmd_create(args) -> dict:
             raise WtError("no git repositories found in this workspace")
         if missing:
             print(f"warning: skipped non-git project paths: {', '.join(missing)}", file=sys.stderr)
+        _progress(args, "preparing", done=0, total=len(plan))
 
         # A previous worktree may have been removed (or deleted by hand) while
         # its branches were kept, for example when they were not fully merged.
@@ -419,6 +429,9 @@ def cmd_create(args) -> dict:
                     git(item["source"], "worktree", "add", "-b", branch, str(dest), item["sha"])
                 with lock:
                     created.append(item)
+                    _progress(
+                        args, "worktrees", done=len(created), total=len(plan), current=item["path"]
+                    )
 
             jobs = max(1, min(int(args.jobs or 4), 8, len(plan)))
             with ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -462,6 +475,7 @@ def cmd_create(args) -> dict:
                 )
             if not getattr(args, "no_mirror", False):
                 try:
+                    _progress(args, "mirroring", done=len(plan), total=len(plan))
                     # Mirror from the registry owner so root config and hooks share
                     # one "source workspace" even when creating from a derived worktree.
                     mirrored, mirror_warnings = mirror_workspace_root(owner, target, [p for _, p in projects])
@@ -470,6 +484,7 @@ def cmd_create(args) -> dict:
                     sync_warnings.append(f"workspace-root mirror failed: {exc}")
             if not getattr(args, "no_hooks", False):
                 try:
+                    _progress(args, "hooks", done=len(plan), total=len(plan))
                     hook_results, hook_warnings = run_post_create_hooks(owner, target, slug, branch, base_mode)
                     sync_warnings.extend(hook_warnings)
                 except Exception as exc:  # noqa: BLE001
@@ -477,6 +492,7 @@ def cmd_create(args) -> dict:
             for warning in sync_warnings:
                 print(f"warning: {warning}", file=sys.stderr)
 
+            _progress(args, "saving", done=len(plan), total=len(plan))
             reg["worktrees"][slug] = {
                 "slug": slug,
                 "path": str(target),
@@ -820,6 +836,72 @@ def cmd_list(args) -> dict:
     return {"ok": True, "action": "list", "workspace": str(owner), "worktrees": entries}
 
 
+def cmd_status(args) -> dict:
+    ws = find_workspace(Path(args.workspace or os.getcwd()))
+    owner = registry_root(ws)
+    reg = load_registry(owner)
+    if getattr(args, "slug", None):
+        slugs = [ensure_slug(args.slug)]
+        if slugs[0] not in reg["worktrees"]:
+            raise WtError(f"unknown worktree '{slugs[0]}' (see: west-wt list)")
+    else:
+        slugs = sorted(reg["worktrees"])
+
+    entries = []
+    for slug in slugs:
+        entry = reg["worktrees"][slug]
+        target = Path(entry.get("path", ""))
+        repos = entry.get("repos", [])
+        present = target.is_dir()
+        repos_present = 0
+        dirty_repos: list[str] = []
+
+        def inspect_repo(repo: dict) -> tuple[str, bool, bool]:
+            rel = repo["path"]
+            wt = target / rel
+            repo_present = wt.exists()
+            dirty = False
+            if repo_present and (wt / ".git").exists():
+                try:
+                    dirty = bool(git(wt, "status", "--porcelain"))
+                except WtError:
+                    dirty = False
+            return rel, repo_present, dirty
+
+        if present and repos:
+            jobs = max(1, min(8, len(repos)))
+            with ThreadPoolExecutor(max_workers=jobs) as pool:
+                for rel, repo_present, dirty in pool.map(inspect_repo, repos):
+                    if repo_present:
+                        repos_present += 1
+                    if dirty:
+                        dirty_repos.append(rel)
+
+        if not present:
+            state = "missing"
+        elif repos and repos_present < len(repos):
+            state = "incomplete"
+        elif dirty_repos:
+            state = "dirty"
+        else:
+            state = "ok"
+
+        entries.append(
+            {
+                "slug": slug,
+                "path": str(target),
+                "branch": entry.get("branch"),
+                "createdAt": entry.get("createdAt"),
+                "repos": len(repos),
+                "reposPresent": repos_present,
+                "missing": not present,
+                "dirtyRepos": dirty_repos,
+                "state": state,
+            }
+        )
+    return {"ok": True, "action": "status", "workspace": str(owner), "worktrees": entries}
+
+
 def cmd_remove(args) -> dict:
     ws = find_workspace(Path(args.workspace or os.getcwd()))
     owner = registry_root(ws)
@@ -965,6 +1047,18 @@ def emit(args, result: dict) -> None:
         for it in items:
             state = "missing" if it["missing"] else f"{it['reposPresent']}/{it['repos']}"
             print(f"{it['slug']:<24} {state:<8} {it['path']}")
+    elif action == "status":
+        items = result["worktrees"]
+        if not items:
+            print(f"no worktrees registered in {result['workspace']}")
+            return
+        print(f"{'SLUG':<24} {'STATE':<10} {'REPOS':<8} {'DIRTY':<5} {'PATH'}")
+        for it in items:
+            repos = f"{it['reposPresent']}/{it['repos']}"
+            print(
+                f"{it['slug']:<24} {it['state']:<10} {repos:<8} "
+                f"{len(it['dirtyRepos']):<5} {it['path']}"
+            )
     elif action == "remove":
         print(f"removed '{result['slug']}' ({result['path']})")
         if result.get("branchesKept"):
@@ -1001,10 +1095,15 @@ def build_parser() -> argparse.ArgumentParser:
                           help="do not mirror non-project workspace-root entries (dotfiles, agent entries, links)")
     p_create.add_argument("--no-hooks", action="store_true",
                           help="do not run .west/hooks/post-create* in the source workspace")
+    p_create.add_argument("--progress", action="store_true", help=argparse.SUPPRESS)
     common(p_create)
 
     p_list = sub.add_parser("list", help="list worktrees created from this workspace")
     common(p_list)
+
+    p_status = sub.add_parser("status", help="show worktree status including uncommitted changes")
+    p_status.add_argument("slug", nargs="?")
+    common(p_status)
 
     p_remove = sub.add_parser("remove", help="remove a worktree and its branches")
     p_remove.add_argument("slug")
@@ -1023,6 +1122,8 @@ def main(argv: list[str] | None = None) -> int:
             result = cmd_create(args)
         elif args.command == "list":
             result = cmd_list(args)
+        elif args.command == "status":
+            result = cmd_status(args)
         else:
             result = cmd_remove(args)
         emit(args, result)

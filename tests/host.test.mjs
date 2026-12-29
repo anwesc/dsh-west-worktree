@@ -38,8 +38,8 @@ function setup() {
       turnBoundaryOf() { return { openTurnStartSeq: state.running ? 1 : null }; },
     },
     workspaceRegistry: {
-      list() { return []; },
-      environments: { mainDirectory() { return target; } },
+      list() { return [{ defaultEnvironmentId: 'env' }]; },
+      environments: { mainDirectory() { return ws; } },
     },
   };
   apply(ctx, {});
@@ -111,4 +111,35 @@ test('host refuses removal through the agent tool while a session is running', a
     () => h.tool.execute({ action: 'remove', slug: 't1' }, { agent: { session: { id: 'exec' } } }),
     /still running/,
   );
+});
+
+test('overview lists registered worktrees with status and active sessions', async (t) => {
+  const h = setup();
+  t.after(h.cleanup);
+
+  const result = await h.call('GET', '/west-worktree/api?overview=1&path=' + encodeURIComponent(h.target));
+
+  assert.equal(result.status, 200);
+  assert.equal(result.body.ok, true);
+  const source = result.body.sources.find(
+    (item) => item.workspace.toLowerCase() === h.ws.toLowerCase(),
+  );
+  assert.ok(source);
+  const worktree = source.worktrees.find((item) => item.slug === 't1');
+  assert.ok(worktree);
+  assert.equal(worktree.state, 'ok');
+  assert.equal(worktree.repos, 0);
+  assert.equal(worktree.activeSessions, 1);
+});
+
+test('open-directory refuses an unknown worktree', async (t) => {
+  const h = setup();
+  t.after(h.cleanup);
+
+  const result = await h.call('POST', '/west-worktree/api', {
+    action: 'open-directory', slug: 'missing', workspace: h.ws,
+  });
+
+  assert.equal(result.status, 404);
+  assert.equal(result.body.ok, false);
 });
