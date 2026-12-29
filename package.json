@@ -1,6 +1,6 @@
 {
   "name": "dsh-west-worktree",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "type": "module",
   "description": "Create a complete west worktree workspace for a task and open it as a new session.",
   "license": "MIT",

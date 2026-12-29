@@ -610,7 +610,9 @@ export function apply(ctx, rawConfig) {
         error: (parsed && parsed.error) || 'status failed',
       };
     }
-    const workspace = parsed.workspace || owner;
+    // Keep the Host-side workspace spelling as the identity used everywhere else
+    // (client caches, registry lookups, active-session matching).
+    const workspace = owner;
     const worktrees = (parsed.worktrees || []).map((wt) => {
       const counts = sessionCounts(wt.path);
       return { ...wt, activeSessions: counts.activeSessions, liveSessions: counts.liveSessions };
