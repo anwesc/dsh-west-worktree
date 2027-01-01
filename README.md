@@ -37,7 +37,7 @@ python cli\west_wt.py info                        # 显示识别到的 west 工�
 python cli\west_wt.py list
 python cli\west_wt.py status                      # 工作树状态：仓库完整性、未提交改动
 python cli\west_wt.py create my-task               # -> <源目录名>-wt\my-task
-python cli\west_wt.py create my-task --root F:\wt # 可选，自定义根目录
+python cli\west_wt.py create my-task --root ..\worktrees # 可选，自定义根目录
 python cli\west_wt.py create my-task --base manifest
 python cli\west_wt.py create my-task --no-mirror --no-hooks
 python cli\west_wt.py remove my-task               # 有未提交改动会拒绝
@@ -73,7 +73,7 @@ python cli\west_wt.py remove my-task --force
 - `.west/worktrees.json` 是登记表；`.west/west-wt.lock` 串行化操作，锁记录持有者 PID，进程退出后立即接管。
 - 任务名必须以字母或数字开头，只能包含字母、数字、`.`、`_`、`-`，最长 64 个字符；不能含 `..`、以 `.` 或 `.lock` 结尾，也不能是 Windows 保留设备名（`CON`、`NUL`、`COM1` 等）。
 - `remove` 把 `.west` 和镜像过来的根条目（以及钩子在这些名字下重新生成的内容）视为脚手架；其他根文件会阻止非强制删除。删除过程不跟随符号链接或 junction。
-- 硬件（串口、开发板）不会被工作树隔离。
+- 工作树只隔离文件系统，不隔离硬件或其他共享资源。
 
 ## 维护
 
