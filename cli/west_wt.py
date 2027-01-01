@@ -4,7 +4,7 @@
 A west workspace is a manifest repository plus many independent git repositories.
 This tool checks out one git worktree per project from the local object stores
 (no clone, no network) into a new workspace directory, gives each project the
-branch ``wt/<slug>``, restores the workspace ``.west`` configuration and keeps a
+branch ``<prefix>/<slug>`` (default prefix ``wt``), restores the workspace ``.west`` configuration and keeps a
 registry in the source workspace (``.west/worktrees.json``).
 
 Commands: create / list / remove.  All commands accept ``--json``.
@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+BRANCH_PREFIX_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*$")
 WINDOWS_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL"} | {
     f"{prefix}{i}" for prefix in ("COM", "LPT") for i in range(1, 10)
 }
@@ -314,11 +315,28 @@ def ensure_slug(slug: str) -> str:
         )
     if ".." in slug or slug.endswith(".") or slug.lower().endswith(".lock"):
         raise WtError(
-            "slug must not contain '..', end with '.', or end with '.lock' (it becomes git branch wt/<slug>)"
+            "slug must not contain '..', end with '.', or end with '.lock' (it becomes the task branch suffix)"
         )
     if slug.split(".", 1)[0].upper() in WINDOWS_RESERVED_NAMES:
         raise WtError(f"slug '{slug}' is a reserved Windows device name; pick another task name")
     return slug
+
+
+def ensure_branch_prefix(prefix: str | None) -> str:
+    prefix = (prefix or "").strip().strip("/")
+    if not prefix:
+        raise WtError("branch prefix must not be empty (default: wt)")
+    if len(prefix) > 100 or not BRANCH_PREFIX_RE.match(prefix):
+        raise WtError(
+            "branch prefix must be 1-100 characters of letters, digits, '.', '_', '-' "
+            "or '/' between components, and start each component with a letter or digit"
+        )
+    for part in prefix.split("/"):
+        if part.endswith(".") or part.lower().endswith(".lock") or ".." in part:
+            raise WtError("branch prefix must not contain '..', end a component with '.', or end with '.lock'")
+        if part.split(".", 1)[0].upper() in WINDOWS_RESERVED_NAMES:
+            raise WtError(f"branch prefix component '{part}' is a reserved Windows device name")
+    return prefix
 
 
 def default_root(owner: Path) -> Path:
@@ -354,7 +372,7 @@ def cmd_create(args) -> dict:
             raise WtError(f"target directory already exists: {target}")
 
         projects = list_projects(ws)
-        branch = f"wt/{slug}"
+        branch = f"{ensure_branch_prefix(getattr(args, 'branch_prefix', 'wt'))}/{slug}"
         plan: list[dict] = []
         missing: list[str] = []
         manifest_fallbacks: list[str] = []
@@ -1090,6 +1108,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_create.add_argument("--root", help="parent directory of the new worktree (default: <workspace>-wt next to the source)")
     p_create.add_argument("--base", choices=["current", "manifest"], default="current",
                           help="current: each repo's current HEAD (default); manifest: revision pinned by west.yml")
+    p_create.add_argument("--branch-prefix", default="wt",
+                          help="branch prefix for the new worktrees (default: wt, giving wt/<slug>)")
     p_create.add_argument("--jobs", type=int, default=4, help="parallel git worktree operations (default 4)")
     p_create.add_argument("--no-mirror", action="store_true",
                           help="do not mirror non-project workspace-root entries (dotfiles, agent entries, links)")

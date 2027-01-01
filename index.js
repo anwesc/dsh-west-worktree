@@ -54,6 +54,9 @@ function loadConfigSchema() {
         python: z.string()
           .default('python')
           .description('Python 3.8+ interpreter used to run cli/west_wt.py (default tries python, python3, py).'),
+        branchPrefix: z.string()
+          .default('wt')
+          .description('Git branch prefix for new worktrees (default: wt, creating wt/<slug>).'),
       });
     } catch {
       // try the next resolver
@@ -124,8 +127,10 @@ function worktreeEntryFor(owner, top) {
 export function apply(ctx, rawConfig) {
   const config = {
     python: 'python',
+    branchPrefix: 'wt',
     ...(rawConfig && typeof rawConfig === 'object' ? rawConfig : {}),
   };
+  config.branchPrefix = String(config.branchPrefix ?? 'wt').trim().replace(/^\/+|\/+$/g, '') || 'wt';
 
   // Cache the first working interpreter: config.python when set explicitly,
   // otherwise try the usual names (python / python3 / py).
@@ -414,7 +419,7 @@ export function apply(ctx, rawConfig) {
     description:
       'Create, list, or remove multi-repository git worktrees of the west workspace that contains the current '
       + 'Session directory. A created worktree is a complete west workspace directory (one git worktree per '
-      + 'project, branch wt/<slug>) sharing the source repositories\' object stores, placed at '
+      + 'project, branch <branchPrefix>/<slug>, default wt/<slug>) sharing the source repositories\' object stores, placed at '
       + '`<source>-wt/<slug>` next to the source workspace; it can be opened as its own DSH workspace/session. '
       + 'Creation also mirrors the source workspace\'s non-project root entries (dotfiles, agent entries, links '
       + 're-rooted into the new worktree) and runs `<source>/.west/hooks/post-create.*` there, with hook failures '
@@ -437,6 +442,10 @@ export function apply(ctx, rawConfig) {
           type: 'string',
           enum: ['current', 'manifest'],
           description: 'For create: "current" (default) branches from each repository\'s current HEAD; "manifest" uses the revision pinned in west.yml where resolvable.',
+        },
+        branchPrefix: {
+          type: 'string',
+          description: 'For create: optional git branch prefix (default from plugin config, wt); the branch is <branchPrefix>/<slug>.',
         },
         force: {
           type: 'boolean',
@@ -464,6 +473,9 @@ export function apply(ctx, rawConfig) {
       if (action === 'create') {
         if (typeof args.slug !== 'string' || args.slug.trim() === '') throw new Error('slug is required for create');
         cli.push('create', args.slug.trim());
+        cli.push('--branch-prefix', typeof args.branchPrefix === 'string' && args.branchPrefix.trim() !== ''
+          ? args.branchPrefix.trim()
+          : config.branchPrefix);
         if (args.base === 'manifest') cli.push('--base', 'manifest');
         else if (args.base === undefined || args.base === 'current') cli.push('--base', 'current');
         else throw new Error('base must be "current" or "manifest"');
@@ -641,6 +653,7 @@ export function apply(ctx, rawConfig) {
       requested: resolve(String(dir)),
       workspace: owner,
       root: defaultRoot(owner),
+      branchPrefix: config.branchPrefix,
       isWorktree: hit !== null,
       worktree: hit === null ? null : {
         slug: hit.slug,
@@ -679,6 +692,7 @@ export function apply(ctx, rawConfig) {
           const top = pathParam ? findWestTop(pathParam) : null;
           return sendJson(response, 200, {
             ok: true,
+            branchPrefix: config.branchPrefix,
             selected: top ? registryOwner(top) : null,
             sources,
             generatedAt: Date.now(),
@@ -689,7 +703,12 @@ export function apply(ctx, rawConfig) {
         if (target) {
           return sendJson(response, 200, { ...infoFor(target), westPaths: found.paths, worktreePaths: found.worktrees });
         }
-        return sendJson(response, 200, { ok: true, westPaths: found.paths, worktreePaths: found.worktrees });
+        return sendJson(response, 200, {
+          ok: true,
+          branchPrefix: config.branchPrefix,
+          westPaths: found.paths,
+          worktreePaths: found.worktrees,
+        });
       }
       if (method !== 'POST') return sendJson(response, 405, { ok: false, error: 'method not allowed' });
       let payload;
@@ -737,6 +756,9 @@ export function apply(ctx, rawConfig) {
         }
         cli.push('create', payload.slug.trim());
         cli.push('--base', payload.base === 'manifest' ? 'manifest' : 'current');
+        cli.push('--branch-prefix', typeof payload.branchPrefix === 'string' && payload.branchPrefix.trim() !== ''
+          ? payload.branchPrefix.trim()
+          : config.branchPrefix);
       } else if (action === 'remove') {
         if (typeof payload.slug !== 'string' || payload.slug.trim() === '') {
           return sendJson(response, 400, { ok: false, error: 'slug is required' });

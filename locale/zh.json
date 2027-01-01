@@ -2,6 +2,6 @@
   "meta": {
     "title": "West 工作树",
     "description": "为 west 多仓库任务创建隔离的 git worktree 工作区（每个仓库一条工作树和任务分支），并提供 DSH 管理页面、对话框和 west_worktree 工具。",
-    "detail": "docs/DETAIL.md"
+    "detail": "docs/DETAIL.zh.md"
   }
 }

@@ -1,52 +1,52 @@
-# West 工作树
+# West worktree
 
-给 west 工作区里的每个任务一个独立目录，从而让多个 DSH 会话并行做不同的事，互不踩工作区。
+Give each task in a west workspace its own directory, so several DSH sessions can work in parallel without stepping on each other's workspace.
 
-## 怎么用
+## How to use
 
-1. 在侧栏某个工作区的「更多」菜单（或右键该工作区）里点「新建 west 工作树」。
-2. 填任务名（如 `my-task`），选基线（当前 HEAD / west.yml 固定版本），点「创建并打开会话」。
-3. 插件为每个仓库建一条 git worktree，放在源工作区旁边的 `<源目录名>-wt\<任务名>\`，每个仓库在新分支 `wt/<任务名>` 上。
-4. 新目录由侧栏加为工作区，并自动打开一个新会话；之后这个会话的读写都只落在这个目录。
-5. 删除：在这个工作树工作区的「更多」菜单（或右键）里点「删除 west 工作树…」，确认后删除各仓库工作树、`wt/<任务名>` 分支和目录，并把该工作区从侧栏移除（会话记录保留在“未分组”）。有未提交改动或根目录有多余文件时第一次会拒绝，弹窗里会多出「强制删除」按钮；有会话正在该工作树里运行时会被 Host 拒绝，需先停止会话；「删除工作区」只移除侧栏条目、不动目录。
-6. 管理：侧栏「新会话」下方插件列表里的「West 工作树」入口会在主区域打开全局管理页面；任意 west 工作区右键菜单里的「管理 west 工作树…」会定位到该源工作区并切到管理页面。页面按源工作区分组显示各工作树的仓库完整性、未提交改动、运行中会话数和目录缺失状态，支持搜索、刷新、新建、删除、复制路径、打开目录，以及批量清理目录已丢失的失效登记。每行「打开」会优先打开该工作树已有的最近会话，没有会话时才新建会话。用户选择过的源工作区会被记住，切换页面或刷新后不会自动还原。管理页里的「入口位置」可把侧栏入口设为靠前、默认或靠后。创建和删除过程中的进度与提示都会在弹窗里显示。侧栏收起时插件入口自动只显示图标。
+1. In the sidebar, open the "More" menu of a west workspace (or right-click the workspace) and choose "New west worktree".
+2. Enter a task name (e.g. `my-task`) and branch prefix (defaults to the value last saved with "Set as default", otherwise the plugin config `branchPrefix`, initially `wt`; you can change it for this creation, and "Set as default" next to the input saves it as the default for next time), choose the base (current HEAD / revision pinned by west.yml), then click "Create and open session".
+3. The plugin creates one git worktree per repository under `<source dir name>-wt\<task name>\` next to the source workspace, each on the new branch `<branchPrefix>/<task name>` (default `wt/<task name>`).
+4. The new directory is added to the sidebar as a workspace, and a new session opens automatically. All reads and writes in this session stay inside this directory.
+5. Remove: in the worktree workspace's "More" menu (or right-click it) choose "Remove west worktree…". After confirmation, the plugin removes each repository's worktree, the task branches and the directory, and removes the workspace from the sidebar (session history stays under "Ungrouped"). If there are uncommitted changes or extra files at the root, the first attempt is refused and a "Force remove (discard uncommitted changes)" button appears. If a session is running in this worktree, the Host refuses the removal until you stop it. "Delete workspace" only removes the sidebar entry and leaves the directory untouched.
+6. Manage: the "West worktrees" entry in the plugin list below "New session" in the sidebar opens the global management page in the main area. "Manage west worktrees…" in any west workspace's context menu focuses that source workspace and switches to the management page. The page groups worktrees by source workspace and shows each one's repository completeness, uncommitted changes, running session count and missing-directory status. It supports search, refresh, create, remove, copy path, open folder, and bulk cleanup of stale entries whose directories are gone. "Open" on a row prefers the worktree's most recent session, creating a new session only when none exists. The source workspace you chose is remembered and is not reset when you switch pages or refresh. "Panel position" on the management page places the sidebar entry at Top, Default or Bottom. Progress and notices during creation and removal appear in the dialog. When the sidebar is collapsed, the plugin entry shows only its icon.
 
-## 自动识别
+## Auto-detection
 
-- 不需要配置路径：插件向上查找 `.west/config` 来判断工作区是不是 west 工作区。
-- 只有 west 工作区的菜单里才会出现「新建 west 工作树」；非 west 工作区不显示。
-- 只有通过本插件创建、且在登记表里的工作树工作区，菜单里才会出现「删除 west 工作树…」。
-- 工作区里列了多个目录时按主目录判断；从已建的工作树目录里再建也可以，登记表统一记在源工作区，根配置镜像和钩子也都以源工作区为准。
-- 默认依次尝试 `python`、`python3`、`py`；都不行或想指定解释器时，在插件行 `config` 里写 `python`。
-- 任务名规则：以字母或数字开头，只能包含字母、数字、`.`、`_`、`-`，最长 64 个字符；不能含 `..`、不能以 `.` 或 `.lock` 结尾，也不能是 Windows 保留设备名（`CON`、`NUL`、`COM1` 等）。不合规会在创建前被拒绝。
+- No path configuration is needed: the plugin walks up looking for `.west/config` to decide whether a workspace is a west workspace.
+- Only west workspaces show "New west worktree" in the menu; non-west workspaces do not.
+- Only worktree workspaces created by this plugin and present in the registry show "Remove west worktree…".
+- When a workspace lists several directories, the primary one decides. Creating from an existing worktree directory also works; the registry is always kept on the source workspace, and root mirroring and hooks are based on the source workspace too.
+- By default the plugin tries `python`, `python3`, `py` in that order. If none works, or you want a specific interpreter, set `python` in the plugin row's `config`. The default branch prefix can be saved with "Set as default" in the create dialog (you can also set `branchPrefix` in the plugin row's `config`, default `wt`; the value saved from the dialog takes precedence). On the command line it is `--branch-prefix`, and prefixes must follow git branch naming rules. Existing worktrees keep the branch recorded in the registry.
+- Task name rules: starts with a letter or digit, and may contain only letters, digits, `.`, `_`, `-`, up to 64 characters. It must not contain `..`, end with `.` or `.lock`, or be a Windows reserved device name (`CON`, `NUL`, `COM1`, etc.). Invalid names are rejected before creation.
 
-## 工作区根配置同步（通用）
+## Workspace root sync (generic)
 
-创建完成后自动做两件事，任何 west 工作区通用，不需要认识具体工具：
+Two things happen automatically after creation, for any west workspace, with no tool-specific knowledge required:
 
-- **镜像根层非项目条目**：复制源工作区根部的普通文件和目录（如 `AGENTS.md`、`.mcp.json`、`.env` 等）；junction/符号链接改指向新工作树内的对应路径，指向工作区外的链接保持不变。跳过各 west 项目本身、`.west`、`.scratch`、`.dsh-plugins`、`build`、`build-*`、`node_modules`、`.venv` 等缓存，以及未列入 manifest 的 git 仓库。源工作区根的 `.west/mirror-exclude` 可逐行写 glob 排除条目（`#` 开头为注释）；镜像了 `.env`、`*.pem`、`*.key`、带 `secret`/`token` 等疑似凭据条目时会在结果和弹窗里告警。
-- **执行工作区钩子**：若源工作区有 `.west/hooks/post-create*`（支持 `.cmd`/`.bat`/`.ps1`/`.py`/`.sh`），镜像之后在新工作树根依次执行；工作目录是新工作树，环境变量有 `WEST_WT_SOURCE`、`WEST_WT_TARGET`、`WEST_WT_SLUG`、`WEST_WT_BRANCH`、`WEST_WT_BASE`。第一个失败的钩子会告警并停止，但不会删除已建好的工作树。
-- **同名分支复用**：目录被手工删除或上次删除时分支未合并且被保留，再次用同一个任务名创建时不会报错——先清掉已失效的 worktree 记录，再把各仓库已有的 `wt/<任务名>` 分支直接挂到新目录上（提交不丢）；只有分支正在另一个存活的工作树里被检出时才拒绝。
-- **创建提示**：镜像/钩子告警、跳过的非 git 项目、复用的同名分支、manifest 回退都会作为提示出现在创建弹窗里；命令行的 `--json` 结果同样带上 `warnings` 等字段，不再静默丢弃。
+- **Mirror root-level non-project entries**: ordinary files and directories at the source workspace root (such as `AGENTS.md`, `.mcp.json`, `.env`) are copied. Junctions and symlinks are re-pointed to the matching path inside the new worktree; links pointing outside the workspace are left unchanged. The plugin skips the west projects themselves, `.west`, `.scratch`, `.dsh-plugins`, `build`, `build-*`, `node_modules`, `.venv` and similar caches, as well as git repositories not listed in the manifest. `.west/mirror-exclude` at the source workspace root can list glob exclusions line by line (`#` starts a comment). If mirrored entries look like credentials (`.env`, `*.pem`, `*.key`, names containing `secret`/`token`), the result and the dialog show a warning.
+- **Run workspace hooks**: if the source workspace has `.west/hooks/post-create*` (`.cmd`, `.bat`, `.ps1`, `.py` and `.sh` are supported), they run in order at the new worktree root after mirroring. The working directory is the new worktree, and the environment variables are `WEST_WT_SOURCE`, `WEST_WT_TARGET`, `WEST_WT_SLUG`, `WEST_WT_BRANCH` and `WEST_WT_BASE`. The first failing hook produces a warning and stops the remaining hooks, but the created worktree is not deleted.
+- **Reuse same-name branches**: if a directory was deleted manually, or branches were unmerged and kept by a previous removal, creating again with the same task name does not fail. Stale worktree records are cleaned up first, then the existing task branches in each repository are attached to the new directory (commits are kept). It refuses only when a branch is checked out in another live worktree.
+- **Creation notices**: mirror and hook warnings, skipped non-git projects, reused same-name branches and manifest fallbacks all appear as notices in the create dialog; the command line's `--json` output includes `warnings` and similar fields instead of silently dropping them.
 
-镜像的是文件副本：其中的绝对路径（例如配置文件里的数据目录）仍指向源工作区，除非 post-create 钩子重新生成。
+Mirroring copies files: absolute paths inside them (for example a data directory in a config file) still point to the source workspace unless a post-create hook regenerates them.
 
-不需要同步时可用 `--no-mirror` / `--no-hooks`（仅命令行）关闭。
+To skip sync, use `--no-mirror` / `--no-hooks` (command line only).
 
-## 行为
+## Behavior
 
-- 不 clone、不联网：worktree 复用源仓库的对象库，只写工作树文件。
-- 新目录包含 `.west/config` 和 `.west/wt-source.json`，是完整的 west 工作区，`west build` / `west flash` 直接在目录里用。
-- 选 `manifest` 基线时，若某仓库的固定版本在本地解析不到，会回退到该仓库当前 HEAD，并在 `warnings` / `manifestFallbacks` 中列出，不再静默回退。
-- 每个工作区有自己的 `build/`，不共享。共享的只有 git 对象库。
-- 登记表操作通过 `.west/west-wt.lock` 互斥；锁里记录持有者 PID，持有进程已退出时会立即接管，存活进程的锁不会因为时间长被误删。
-- 清理：`west-wt remove <任务名>`（或让助手调 `west_worktree` 的 `remove`）。有未提交改动会拒绝，`--force` 才强删。非强制删除会先检查未提交改动和根目录多余文件，通过后才删除工作树、分支和目录；被拒绝时这些内容和登记表都保持不变。删除前还会校验目标目录里的 `.west/wt-source.json` 仍指向源工作区，避免旧的登记路径误删别处。`--json` 的拒绝里凡是能用 `--force` 解决的会带 `"forceable":true`。界面和助手工具在 DSH 里删除时还会检查该工作树内是否有处于运行中回合的会话，有则拒绝并提示先停止。不带 `--force` 时，已合并的分支自动删除，未合并的分支保留并列出；带 `--force` 会一并丢弃未合并的分支。界面删除同样先走非强制流程，保留了哪些分支会在弹窗里列出来。删除时会移除镜像/钩子生成的根条目，但根下其他文件仍会阻止删除；删除过程不跟随 junction/符号链接。
-- 命令行 `status` 汇总每个工作树的仓库完整性、未提交改动仓库列表和目录是否缺失；管理面板通过 Host 的概览接口读取同样的状态，并按需统计运行中的会话。
-- 助手工具 `west_worktree` 以当前会话目录判断 west 工作区，不依赖侧栏。
+- No cloning and no network access: worktrees share the source repositories' object stores and only write worktree files.
+- A new directory contains `.west/config` and `.west/wt-source.json` and is a complete west workspace, so `west build` / `west flash` work directly inside it.
+- With the `manifest` base, if a repository's pinned revision cannot be resolved locally, it falls back to that repository's current HEAD and lists the fallback in `warnings` / `manifestFallbacks` instead of falling back silently.
+- Each workspace has its own `build/`; only the git object stores are shared.
+- Registry operations are mutually excluded through `.west/west-wt.lock`. The lock records the holder's PID, is taken over immediately when the holder process has exited, and is never removed from a live process just because it is old.
+- Cleanup: run `west-wt remove <task name>` (or let the assistant call the `west_worktree` tool with `remove`). Uncommitted changes cause a refusal unless you pass `--force`. A non-force removal first checks for uncommitted changes and extra root files, and only then deletes the worktrees, branches and directory; when refused, those contents and the registry stay unchanged. Before deleting, it also verifies that `.west/wt-source.json` in the target directory still points to the source workspace, so a stale registry path cannot delete somewhere else. In `--json`, refusals that `--force` can resolve include `"forceable":true`. When removing through the DSH UI or the assistant tool, it also checks for sessions with a running turn in the worktree and refuses, telling you to stop them first. Without `--force`, merged branches are deleted automatically while unmerged branches are kept and listed; with `--force`, unmerged branches are discarded too. UI removal goes through the non-force flow first as well and lists the kept branches in the dialog. Removal also removes root entries generated by mirroring/hooks, but other files under the root still block removal; removal does not follow junctions or symlinks.
+- The command-line `status` summarizes repository completeness, uncommitted-changed repositories and missing directories for each worktree. The management panel reads the same status through the Host's overview API and counts running sessions on demand.
+- The `west_worktree` assistant tool detects the west workspace from the current session directory and does not depend on the sidebar.
 
-## 限制
+## Limitations
 
-- 首次创建需要逐个仓库检出工作树；仓库越多、项目越大，耗时和磁盘占用越高，占用接近各仓库完整工作树的大小。
-- 工作树默认建在源工作区同级的 `<源目录名>-wt` 下；源盘空间不够时，命令行可用 `--root` 指定别处（界面不提供）。
-- 不做 junction 共享，模块之间完全隔离（只有根部配置链接会用 junction 指向本工作树）。
-- 工作树只隔离文件系统，不隔离硬件或其他共享资源；并发任务不要同时使用同一外设。
+- The first creation checks out every repository's worktree; more repositories and bigger projects mean more time and more disk usage, close to the size of the full worktrees.
+- Worktrees are created by default under `<source dir name>-wt` next to the source workspace. If the source disk is short on space, the command line can point `--root` elsewhere (not available in the UI).
+- Modules are fully isolated with no junction sharing; only root config links use junctions into this worktree.
+- Worktrees isolate the filesystem only, not hardware or other shared resources. Concurrent tasks should not use the same peripheral at the same time.

@@ -70,6 +70,14 @@ class SlugTests(unittest.TestCase):
             with self.assertRaises(west_wt.WtError):
                 west_wt.ensure_slug(slug)
 
+    def test_branch_prefixes(self):
+        self.assertEqual(west_wt.ensure_branch_prefix("wt"), "wt")
+        self.assertEqual(west_wt.ensure_branch_prefix(" work/wt "), "work/wt")
+        self.assertEqual(west_wt.ensure_branch_prefix("wt/"), "wt")
+        for prefix in ("", "..", "a..b", "foo.lock", "a//b", "/", "CON", "LPT9.x", "a b"):
+            with self.assertRaises(west_wt.WtError):
+                west_wt.ensure_branch_prefix(prefix)
+
 
 class MirrorTests(unittest.TestCase):
     def setUp(self):
@@ -268,12 +276,21 @@ class WorkspaceFlowTests(unittest.TestCase):
         self._patch.stop()
         remove_tree(self.base)
 
-    def create(self, slug: str, base: str = "current", *, workspace: Path | None = None, mirror: bool = False) -> dict:
+    def create(
+        self,
+        slug: str,
+        base: str = "current",
+        *,
+        workspace: Path | None = None,
+        mirror: bool = False,
+        prefix: str = "wt",
+    ) -> dict:
         args = argparse.Namespace(
             workspace=str(workspace or self.ws),
             slug=slug,
             root=None,
             base=base,
+            branch_prefix=prefix,
             jobs=1,
             no_mirror=not mirror,
             no_hooks=True,
@@ -465,6 +482,15 @@ class WorkspaceFlowTests(unittest.TestCase):
         self.assertEqual(
             (Path(second["path"]) / "AGENTS.md").read_text(encoding="utf-8"), "owner rules"
         )
+
+    def test_custom_branch_prefix_is_used_and_removed(self):
+        result = self.create("custom", prefix="work/wt")
+        self.assertEqual(result["branch"], "work/wt/custom")
+        self.assertTrue(self.branch_exists("work/wt/custom"))
+
+        removed = self.remove("custom")
+        self.assertEqual(removed["branchesKept"], [])
+        self.assertFalse(self.branch_exists("work/wt/custom"))
 
 
 class LockTests(unittest.TestCase):

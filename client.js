@@ -29,14 +29,54 @@ window.__ModuleLoader__.load({
       if (name.includes('..') || name.endsWith('.') || name.toLowerCase().endsWith('.lock')) return false;
       return !RESERVED_SLUG_NAMES.has(name.split('.')[0].toUpperCase());
     }
+    const BRANCH_PREFIX_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
+    const BRANCH_PREFIX_KEY = 'dsh-west-worktree-branch-prefix';
+    function normalizeBranchPrefix(value) {
+      return String(value ?? '').trim().replace(/^\/+|\/+$/g, '');
+    }
+    function isValidBranchPrefix(value) {
+      const prefix = normalizeBranchPrefix(value);
+      if (!prefix || prefix.length > 100 || !BRANCH_PREFIX_RE.test(prefix)) return false;
+      return prefix.split('/').every((part) => {
+        if (part.endsWith('.') || part.toLowerCase().endsWith('.lock') || part.includes('..')) return false;
+        return !RESERVED_SLUG_NAMES.has(part.split('.')[0].toUpperCase());
+      });
+    }
+    function readSavedBranchPrefix() {
+      try {
+        return localStorage.getItem(BRANCH_PREFIX_KEY) || '';
+      } catch {
+        return '';
+      }
+    }
+    let savedBranchPrefix = readSavedBranchPrefix();
+    function getSavedBranchPrefix() {
+      return savedBranchPrefix;
+    }
+    function setSavedBranchPrefix(value) {
+      const next = normalizeBranchPrefix(value);
+      savedBranchPrefix = next;
+      try {
+        if (next) localStorage.setItem(BRANCH_PREFIX_KEY, next);
+        else localStorage.removeItem(BRANCH_PREFIX_KEY);
+      } catch {
+        /* ignore */
+      }
+    }
 
     const zh = {
       open: '新建 west 工作树',
       title: '新建 west 工作树',
       desc: '为当前工作区创建一个任务工作树：每个仓库一条 git worktree，并打开一个新会话。不需要任何配置。',
-      slugLabel: '任务名（分支名 wt/<任务名>）',
+      slugLabel: '任务名',
       slugPlaceholder: '例如 fix-hfp-audio',
       slugHint: '可用字母、数字、点、下划线和连字符，最长 64 个字符；不能含“..”、不能以“.”或“.lock”结尾，也不能用 Windows 保留设备名（如 CON、NUL）。',
+      branchLabel: '分支：',
+      branchPrefixLabel: '分支前缀',
+      branchPrefixHint: '默认 wt，可改成 work/wt 等；分支名为 前缀/任务名。点「设为默认」会保存为下次新建时的默认值。',
+      invalidBranchPrefix: '分支前缀不合规：需为字母、数字、点、下划线和连字符组成的路径（可含 /），不能含“..”、不能以“.”或“.lock”结尾，也不能用 Windows 保留设备名。',
+      setAsDefault: '设为默认',
+      defaultSaved: '已设为默认',
       location: '将创建到：',
       baseLabel: '基线',
       baseCurrent: '当前工作区各仓库 HEAD（默认）',
@@ -57,7 +97,7 @@ window.__ModuleLoader__.load({
       openFailed: '工作树已创建，但打开工作区失败。可以手动把该目录作为工作区添加：',
       removeMenu: '删除 west 工作树…',
       deleteTitle: '删除 west 工作树',
-      deleteDesc: '将删除这个工作树的目录并从侧栏移除该工作区；已合并的 wt/<任务名> 分支会删除，未合并的分支会保留并提示。会话记录会保留在“未分组”。删除前请确认该工作树下没有仍在运行的会话。',
+      deleteDesc: '将删除这个工作树的目录并从侧栏移除该工作区；已合并的任务分支会删除，未合并的分支会保留并提示。会话记录会保留在“未分组”。删除前请确认该工作树下没有仍在运行的会话。',
       deleteInfoSlug: '任务：',
       deleteInfoPath: '目录：',
       deleteInfoRepos: '仓库数：',
@@ -69,7 +109,7 @@ window.__ModuleLoader__.load({
       removeWorkspaceFailed: '工作树已删除，但从侧栏移除工作区失败：',
       deleteClose: '关闭',
       deleteNotFound: '找不到这个工作树对应的登记记录（可能已经删除）。',
-      branchesKeptNotice: '工作树已删除，但这些仓库的 wt/<任务名> 分支未合并、已保留：',
+      branchesKeptNotice: '工作树已删除，但这些仓库的任务分支未合并、已保留：',
       activeSessionsWarning: '该工作树下有正在运行的会话，删除会被 Host 拒绝；请先停止它们。',
       phaseStarting: '准备中…',
       phasePreparing: '正在准备各仓库…',
@@ -130,9 +170,15 @@ window.__ModuleLoader__.load({
       open: 'New west worktree',
       title: 'New west worktree',
       desc: 'Create a task worktree for this workspace — a git worktree per repository — and open a new session. No configuration needed.',
-      slugLabel: 'Task name (branch wt/<name>)',
+      slugLabel: 'Task name',
       slugPlaceholder: 'e.g. fix-hfp-audio',
       slugHint: 'Letters, digits, dots, underscores and hyphens; 64 characters at most. No "..", no trailing "." or ".lock", and no Windows reserved device name (such as CON or NUL).',
+      branchLabel: 'Branch: ',
+      branchPrefixLabel: 'Branch prefix',
+      branchPrefixHint: 'Default wt; use work/wt etc. Branch is prefix/task-name. "Set as default" saves it for next time.',
+      invalidBranchPrefix: 'Invalid branch prefix: use path components of letters, digits, dots, underscores and hyphens (may contain "/"), without "..", a trailing "." or ".lock", or a Windows reserved device name.',
+      setAsDefault: 'Set as default',
+      defaultSaved: 'Default saved',
       location: 'Will be created at:',
       baseLabel: 'Base',
       baseCurrent: 'Current HEAD of each repository (default)',
@@ -153,7 +199,7 @@ window.__ModuleLoader__.load({
       openFailed: 'The worktree was created but the workspace could not be opened. Add this directory as a workspace manually:',
       removeMenu: 'Remove west worktree…',
       deleteTitle: 'Remove west worktree',
-      deleteDesc: 'This deletes the worktree directory and removes the workspace from the sidebar; merged wt/<task> branches are deleted while unmerged ones are kept and reported. Session history stays under "Ungrouped". Make sure no session is still running in this worktree before deleting it.',
+      deleteDesc: 'This deletes the worktree directory and removes the workspace from the sidebar; merged task branches are deleted while unmerged ones are kept and reported. Session history stays under "Ungrouped". Make sure no session is still running in this worktree before deleting it.',
       deleteInfoSlug: 'Task: ',
       deleteInfoPath: 'Directory: ',
       deleteInfoRepos: 'Repositories: ',
@@ -165,7 +211,7 @@ window.__ModuleLoader__.load({
       removeWorkspaceFailed: 'The worktree was removed, but removing the workspace from the sidebar failed: ',
       deleteClose: 'Close',
       deleteNotFound: 'No worktree registry entry matches this workspace (it may already have been removed).',
-      branchesKeptNotice: 'The worktree was removed, but these unmerged wt/<task> branches were kept: ',
+      branchesKeptNotice: 'The worktree was removed, but these unmerged task branches were kept: ',
       activeSessionsWarning: 'Sessions are running in this worktree; removal will be refused until they stop.',
       phaseStarting: 'Preparing…',
       phasePreparing: 'Preparing repositories…',
@@ -247,6 +293,9 @@ window.__ModuleLoader__.load({
       '.dsh-wwt-manager-toolbar select.dsh-wwt-input{flex:0 1 220px}',
       '.dsh-wwt-position{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap}',
       '.dsh-wwt-position .dsh-wwt-input{width:auto;min-width:72px;height:32px;padding:0 8px;font-size:12px}',
+      '.dsh-wwt-pref-row{display:flex;align-items:center;gap:8px;margin-top:0}',
+      '.dsh-wwt-pref-input{flex:1;min-width:0;width:auto}',
+      '.dsh-wwt-pref-row .dsh-wwt-btn{height:36px}',
       '.dsh-wwt-manager-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}',
       '.dsh-wwt-stat{padding:8px 10px;border:.5px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base)}',
       '.dsh-wwt-stat b{display:block;font-size:16px;line-height:22px}',
@@ -486,6 +535,8 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('');
       const [notices, setNotices] = useState([]);
       const [created, setCreated] = useState(false);
+      const [branchPrefix, setBranchPrefix] = useState('');
+      const [defaultSaved, setDefaultSaved] = useState(false);
       const [progress, setProgress] = useState({ phase: '', done: 0, total: 0, current: '' });
       const [busy, setBusy] = useState(false);
       const [info, setInfo] = useState({ ready: false });
@@ -493,6 +544,11 @@ window.__ModuleLoader__.load({
       const inputRef = useRef(null);
       const dialogRef = useRef(null);
       const openerRef = useRef(null);
+      const defaultSavedTimer = useRef(null);
+
+      useEffect(() => () => {
+        if (defaultSavedTimer.current) clearTimeout(defaultSavedTimer.current);
+      }, []);
 
       useEffect(() => {
         if (!open) return undefined;
@@ -502,6 +558,12 @@ window.__ModuleLoader__.load({
         setError('');
         setNotices([]);
         setCreated(false);
+        setBranchPrefix(getSavedBranchPrefix());
+        setDefaultSaved(false);
+        if (defaultSavedTimer.current) {
+          clearTimeout(defaultSavedTimer.current);
+          defaultSavedTimer.current = null;
+        }
         setProgress({ phase: '', done: 0, total: 0, current: '' });
         setBusy(false);
         setElapsed(0);
@@ -513,7 +575,14 @@ window.__ModuleLoader__.load({
             if (!alive) return;
             if (data && data.ok) {
               if (data.isWest) {
-                setInfo({ ready: true, isWest: true, owner: data.workspace || '', root: data.root || '' });
+                setInfo({
+                  ready: true,
+                  isWest: true,
+                  owner: data.workspace || '',
+                  root: data.root || '',
+                  branchPrefix: data.branchPrefix || 'wt',
+                });
+                setBranchPrefix((current) => current || data.branchPrefix || 'wt');
               } else {
                 setInfo({ ready: true, isWest: false });
               }
@@ -594,6 +663,24 @@ window.__ModuleLoader__.load({
       const unavailable = info.ready && info.failed === true;
       const loading = !info.ready;
       const root = info.ready && info.isWest === true ? info.root : '';
+      const effectiveBranchPrefix = normalizeBranchPrefix(branchPrefix) || 'wt';
+
+      function saveAsDefault() {
+        const prefix = normalizeBranchPrefix(branchPrefix);
+        if (!isValidBranchPrefix(prefix)) {
+          setError(t('invalidBranchPrefix'));
+          return;
+        }
+        setSavedBranchPrefix(prefix);
+        setBranchPrefix(prefix);
+        setError('');
+        setDefaultSaved(true);
+        if (defaultSavedTimer.current) clearTimeout(defaultSavedTimer.current);
+        defaultSavedTimer.current = setTimeout(() => {
+          defaultSavedTimer.current = null;
+          setDefaultSaved(false);
+        }, 1800);
+      }
 
       async function submit(event) {
         event.preventDefault();
@@ -601,6 +688,11 @@ window.__ModuleLoader__.load({
         const name = slug.trim();
         if (!isValidSlug(name)) {
           setError(t('invalidSlug'));
+          return;
+        }
+        const prefix = normalizeBranchPrefix(branchPrefix);
+        if (!isValidBranchPrefix(prefix)) {
+          setError(t('invalidBranchPrefix'));
           return;
         }
         setBusy(true);
@@ -617,7 +709,9 @@ window.__ModuleLoader__.load({
           const response = await fetch(API, {
             method: 'POST',
             headers: { 'content-type': 'application/json', accept: 'application/json' },
-            body: JSON.stringify({ action: 'create', slug: name, base, workspace: state.sourcePath, async: true }),
+            body: JSON.stringify({
+              action: 'create', slug: name, base, branchPrefix: prefix, workspace: state.sourcePath, async: true,
+            }),
           });
           let data = null;
           try {
@@ -759,6 +853,42 @@ window.__ModuleLoader__.load({
                 if (error) setError('');
               },
             }),
+            h('label', { className: 'dsh-wwt-label', htmlFor: 'dsh-wwt-branch-prefix' }, t('branchPrefixLabel')),
+            h(
+              'div',
+              { className: 'dsh-wwt-pref-row' },
+              h('input', {
+                id: 'dsh-wwt-branch-prefix',
+                className: 'dsh-wwt-input dsh-wwt-pref-input',
+                type: 'text',
+                value: branchPrefix,
+                disabled: busy || notWest || unavailable || loading,
+                placeholder: 'wt',
+                autoComplete: 'off',
+                spellCheck: false,
+                onChange: (event) => {
+                  setBranchPrefix(event.target.value);
+                  setDefaultSaved(false);
+                  if (error) setError('');
+                },
+              }),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dsh-wwt-btn',
+                  disabled: busy || notWest || unavailable || loading,
+                  onClick: saveAsDefault,
+                },
+                defaultSaved ? t('defaultSaved') : t('setAsDefault'),
+              ),
+            ),
+            h('p', { className: 'dsh-wwt-hint' }, t('branchPrefixHint')),
+            h(
+              'p',
+              { className: 'dsh-wwt-hint' },
+              t('branchLabel') + ' ' + effectiveBranchPrefix + '/' + (slug.trim() || '<slug>'),
+            ),
             root ? h('p', { className: 'dsh-wwt-hint' }, t('location') + ' ' + joinPath(root, slug.trim() || '<slug>')) : null,
             h('p', { id: 'dsh-wwt-slug-hint', className: 'dsh-wwt-hint' }, t('slugHint')),
             h('label', { className: 'dsh-wwt-label', htmlFor: 'dsh-wwt-base' }, t('baseLabel')),

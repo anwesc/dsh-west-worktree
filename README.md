@@ -4,7 +4,7 @@
 
 ## 功能
 
-- **任务级隔离**：为 west manifest 中的每个项目创建一条共享对象库的 git worktree 和一条 `wt/<任务名>` 分支，并生成可直接使用的 `.west` 配置与构建目录。
+- **任务级隔离**：为 west manifest 中的每个项目创建一条共享对象库的 git worktree 和一条 `<branchPrefix>/<任务名>` 分支（默认 `wt/<任务名>`），并生成可直接使用的 `.west` 配置与构建目录。
 - **DSH 集成**：提供「新建 west 工作树」「删除 west 工作树…」菜单、创建进度、创建提示和删除确认对话框。
 - **管理页面**：侧栏插件列表中的「West 工作树」入口会打开主区域管理页，按源工作区分组显示仓库完整性、未提交改动、运行中会话、目录缺失状态；支持搜索、新建、删除、复制路径、打开目录、打开已有会话，以及批量清理目录已丢失的失效登记。
 - **助手工具与 CLI**：DSH 工具 `west_worktree` 和 Python CLI 支持 `info` / `list` / `status` / `create` / `remove`。
@@ -23,12 +23,12 @@
 ## 在 DSH 中使用
 
 1. 在侧栏某个 west 工作区的「更多」菜单（或右键）里点「新建 west 工作树」。
-2. 填任务名，选择基线（当前 HEAD / west.yml 固定版本），点「创建并打开会话」。
+2. 填任务名、分支前缀（默认取上次点「设为默认」保存的值，否则取插件配置 `branchPrefix`，首次为 `wt`；创建时可直接修改，点输入框旁的「设为默认」可保存为下次的默认值），选择基线（当前 HEAD / west.yml 固定版本），点「创建并打开会话」。
 3. 插件为每个仓库创建 git worktree，新目录会加为工作区并打开新会话。镜像/钩子告警、跳过的非 git 项目、复用的同名分支、manifest 回退会显示在弹窗里。
 4. 删除：在工作树工作区的「更多」菜单（或右键）里点「删除 west 工作树…」。有未提交改动或根目录多余文件时会拒绝并提供强制删除；有会话正在该工作树里运行时会拒绝，需先停止会话。
 5. 管理：侧栏「新会话」下方插件列表里的「West 工作树」入口会打开主区域管理页。页面按源工作区分组显示状态（仓库完整性、未提交改动、运行中会话、目录丢失），支持搜索、刷新、新建、删除、复制路径、打开目录，以及批量清理失效登记。每行「打开」会优先打开该工作树已有的最近会话，没有会话时才新建；用户选择的源工作区和侧栏入口位置（靠前 / 默认 / 靠后）会被记住。
 
-非 west 工作区不会显示创建工作树的菜单入口；只有本插件创建并在登记表里的工作树才会显示删除入口。侧栏收起时插件入口自动只显示图标。更详细说明见 [使用说明](docs/DETAIL.md)。
+非 west 工作区不会显示创建工作树的菜单入口；只有本插件创建并在登记表里的工作树才会显示删除入口。侧栏收起时插件入口自动只显示图标。更详细说明见 [使用说明](docs/DETAIL.zh.md)。
 
 ## 命令行
 
@@ -38,6 +38,7 @@ python cli\west_wt.py list
 python cli\west_wt.py status                      # 工作树状态：仓库完整性、未提交改动
 python cli\west_wt.py create my-task               # -> <源目录名>-wt\my-task
 python cli\west_wt.py create my-task --root ..\worktrees # 可选，自定义根目录
+python cli\west_wt.py create my-task --branch-prefix work/wt # 可选，自定义分支前缀
 python cli\west_wt.py create my-task --base manifest
 python cli\west_wt.py create my-task --no-mirror --no-hooks
 python cli\west_wt.py remove my-task               # 有未提交改动会拒绝
@@ -50,6 +51,7 @@ python cli\west_wt.py remove my-task --force
 
 - DSH 插件要求：`engines.dsh` 为 `^0.4.0-rc.1`（当前在 DSH 0.4.0-rc.1 上开发验证）。
 - Python 3.8+、`git` 和 `west`（在 PATH 中，或能被同一个 Python 导入）。DSH Host 默认依次尝试 `python`、`python3`、`py`；可在插件配置的 `python` 字段指定解释器。
+- 插件配置支持 `branchPrefix`（默认 `wt`），新工作树分支为 `<branchPrefix>/<任务名>`，例如 `work/wt/my-task`；也可在创建弹窗里点「设为默认」保存默认前缀（优先于插件配置）。已有工作树保留登记的分支不受影响。
 - 已在 Ubuntu 和 Windows 的 GitHub Actions 上运行测试。
 
 ## 工作区根镜像与钩子
@@ -65,8 +67,8 @@ python cli\west_wt.py remove my-task --force
 
 ## 安全边界与行为
 
-- 工作树共享源仓库的对象库，不会 clone 或 fetch；每个工作树有自己的 `.west/config`、每个仓库的 `wt/<任务名>` 分支和独立构建目录。
-- 若 `wt/<任务名>` 分支已存在但没有被存活的工作树检出，`create` 会先清理失效记录，再复用分支，保留已有提交；只有分支正在另一个存活工作树里被检出时才冲突。输出会报告复用数量。
+- 工作树共享源仓库的对象库，不会 clone 或 fetch；每个工作树有自己的 `.west/config`、每个仓库的任务分支和独立构建目录。
+- 若任务分支已存在但没有被存活的工作树检出，`create` 会先清理失效记录，再复用分支，保留已有提交；只有分支正在另一个存活工作树里被检出时才冲突。输出会报告复用数量。
 - `--base manifest` 在本地解析固定版本；解析不到时该项目回退到当前 HEAD，并在 `warnings` 和 `manifestFallbacks` 里列出。
 - `remove` 拒绝未提交改动；非强制删除会先检查未提交改动和根目录多余文件，通过后才删除工作树、分支和目录，被拒绝时状态不变。删除前校验 `.west/wt-source.json` 仍指向源工作区。
 - 不带 `--force` 时，已合并的分支自动删除，未合并分支保留并列出；带 `--force` 会丢弃未合并分支。DSH Host 和 `west_worktree` 工具会在工作树内有会话运行中回合时拒绝删除。
